@@ -836,7 +836,7 @@ setup_apparmor() {
 # - https://gist.github.com/ageis/f5595e59b1cddb1513d1b425a323db04  (hardening via systemd)
 setup_bubblebox() {
     exe "systemctl enable --user --no-warn 'ai-agent-ssh-agent@dev-work.service'"
-    #exe "systemctl enable --user --no-warn 'ai-agent-ssh-agent@dev-personal.service'"
+    exe "systemctl enable --user --no-warn 'ai-agent-ssh-agent@dev-personal.service'"
 }
 
 
@@ -1777,6 +1777,7 @@ install_homesick() {
 # see also:
 # - 3rd party terminal GUI: https://github.com/matmaer/chezmoi-mousse
 install_chezmoi() {
+    apt-mark showhold | grep -qx chezmoi && exe 'sudo apt-mark unhold chezmoi'
     install_from_git twpayne/chezmoi '_linux_amd64.deb'
     # put package on hold so they don't get overridden by apt-upgrade:
     exe 'sudo apt-mark hold chezmoi'
@@ -4691,7 +4692,7 @@ EOF
             _add_mcp_server fff        "$conf" '{"type":"stdio","command":"fff-mcp","args":[]}'
             _add_mcp_server serena     "$conf" '{"type":"stdio","command":"serena","args":["start-mcp-server","--context=claude-code","--project-from-cwd"]}'  # see https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
             _add_mcp_server codegraph  "$conf" '{"type":"stdio","command":"codegraph","args":["serve","--mcp"]}'
-            _add_mcp_server graymatter "$conf" '{"type":"stdio","command":"graymatter","args":["mcp","serve"]}'  # from https://github.com/angelnicolasc/graymatter#global-install-all-projects
+            _add_mcp_server graymatter "$conf" '{"type":"stdio","command":"graymatter","args":["mcp","serve","--no-create"]}'  # from https://github.com/angelnicolasc/graymatter#global-install-all-projects
         done
     }
 
@@ -6743,7 +6744,7 @@ install_from_repo() {
         pipx  # https://github.com/pypa/pipx
         ipython3  # https://github.com/ipython/ipython (its readme lists other repl alternatives)
         curl
-        httpie  # CLI, cURL-like tool for humans; https://httpie.io/
+        httpie  # https://httpie.io/ ; CLI, cURL-like tool for humans; development seems to be stalled as of '26; as an alt, see https://github.com/Orange-OpenSource/hurl
         fuse3  # simple interface for userspace programs to export a virtual filesystem to the Linux kernel; https://github.com/libfuse/libfuse/
                # note as of trixie "fuse" package also defaults to fuse3
         libfuse2t64  # old libfuse2 libs; needed for appimage type2
@@ -7987,6 +7988,26 @@ full_install() {
 }
 
 
+pipx_upgrade() {
+    local err e
+
+    err=$(pipx upgrade-all 2> >(tee /dev/stderr))
+    e=$?
+
+    # 'invalid interpreter' err is likely due to our upgraded global py ver
+    if [[ "$e" -ne 0 && "$err" == *'invalid python interpreter'* ]]; then
+        # note re-install will still fail for some packages due to our stricter
+        # security settings, namely [only-binary = :all:]; e.g. if logs show
+        # something like this when installing `vit` pkg...:
+        # > Additionally, some packages in these conflicts have no matching distributions available for your environment:
+        # >    tasklib
+        # ...then it means tasklib has no wheel and needs to be built. we can
+        # work around it via env var, e.g. `PIP_NO_BINARY=tasklib pipx reinstall-all`, `PIP_NO_BINARY=tasklib pipx reinstall vit`
+        exe 'pipx reinstall-all'
+    fi
+}
+
+
 # quicker update than full_install() to be executed periodically
 quick_refresh() {
     [[ "$LOGGING_LVL" -eq 0 ]] && LOGGING_LVL=1
@@ -7997,7 +8018,7 @@ quick_refresh() {
     install_progs
     install_deps
 
-    exe 'pipx upgrade-all'
+    pipx_upgrade
     exe 'uv tool upgrade --all'
     exe 'flatpak -y --noninteractive update'
 }
@@ -8014,7 +8035,7 @@ quicker_refresh() {
     post_install_progs_setup  # from install_progs()
     install_deps  # TODO: do we want this with mode=3?
 
-    exe 'pipx upgrade-all'
+    pipx_upgrade
     exe 'uv tool upgrade --all'
     exe 'flatpak -y --noninteractive update'
 }
