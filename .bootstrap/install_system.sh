@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#
 # shellcheck disable=SC2329
 #
 # base version taken from https://github.com/rastasheep/dotfiles/blob/master/script/bootstrap
@@ -4519,14 +4520,14 @@ install_aider_desk() {  # https://github.com/hotovo/aider-desk
 #    - crazy extendible, e.g. see it's (arguably bloated) oh-my-pi extension
 install_opencode() {  # https://github.com/anomalyco/opencode
     # alternatively install via mise: `mise use -g opencode`
-    install_bin_from_git -N opencode anomalyco/opencode 'opencode-linux-x64.tar.gz'
+    install_bin_from_git -d "$XDG_DATA_HOME/bubblebox/common/sandbox-bin" -N opencode anomalyco/opencode 'opencode-linux-x64.tar.gz'
 }
 
 
 # java LSP implementation; required by claude's java plugin
 #
-# Note: if we're using serena, we likely don't have to install most of the
-#       per-lang LSP-s ourselves -- serena takes care of it
+# Note: if we're using Serena, we likely don't have to install most of the
+#       per-lang LSP-s ourselves -- Serena takes care of it
 install_jdtls() {  # https://github.com/eclipse-jdtls/eclipse.jdt.ls#installation
     local url
 
@@ -4644,30 +4645,28 @@ install_setup_claude() {  # https://code.claude.com/docs/en/terminal-guide#macos
     #install_from_url_shell  claude 'https://claude.ai/install.sh'
 
     # or, same but sandboxed:
-    local ver d tmpdir json_conf
+    local ver tmpdir json_conf
 
     # note the url is from https://claude.ai/install.sh head: (+/latest somewhere else in script appended):
     ver="$(resolve_ver 'https://downloads.claude.ai/claude-code-releases/latest')" || return 1
     is_installed "$ver" claude && return 2
 
-    d="$HOME/.local/bin"
     tmpdir="$TMP_DIR/.install-claude-$RANDOM"
-
     json_conf=$(cat <<EOF
 {
   "include": ["base-simple"],
   "mounts": {
-    "$d": "bind-create:$tmpdir",
-    "{xdg_data}/claude": "bind-create",
-    "{xdg_state}/claude": "bind-create"
+    "$HOME/.local/bin":   "bind-create:$tmpdir",
+    "{xdg_data}/claude":  "bind-create:{xdg_data}/bubblebox/common/claude/data",
+    "{xdg_state}/claude": "bind-create:{xdg_data}/bubblebox/common/claude/state"
   }
 }
 EOF
 )
     exe "bb -DM -j '$json_conf' sh -c 'curl -fsSL https://claude.ai/install.sh | bash'" || return 1
-    # TODO: do not move to $d as we don't want it to be used outside of
-    #       sandbox; perhaps move link to PATH-shims dir instead?:
-    exe "mv -f -- '$tmpdir/claude' '$d/claude'"
+    # NOTE: we don't move to ~/.local/bin/ as we don't want it to be used outside of sandbox
+    #exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/sandbox-bin/'" || return 1
+    exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/overlays/local-bin/upper/'" || return 1
     is_dir_empty "$tmpdir" || err "[$tmpdir] did not remain empty, but contains something unexpected!"  # sanity
     add_to_dl_log  claude "$ver"
 
@@ -4680,7 +4679,7 @@ EOF
         local name="$1" conf="$2" json="$3" tmpfile="$TMP_DIR/.claude_setup-$RANDOM"
         #jq -e ".mcpServers.$name" "$conf" &>/dev/null && return  # alredy defined, bail
         jq -reM '""' <<< "$json" 2>/dev/null || { err "[$name] mcp definition not a valid json: [$json]"; return 1; }
-        [[ -s "$conf" ]] || echo '{"mcpServers":{}}' > "$conf" || err '.claude init err'
+        [[ -s "$conf" ]] || echo '{"mcpServers":{}}' > "$conf" || err "[$conf] init err"
         jq --arg name "$name" --argjson server "$json" \
            '.mcpServers[$name] = $server' "$conf" >| "$tmpfile" || err '.claude jq err'
         is_same_json "$tmpfile" "$conf" || exe "mv -- '$tmpfile' '$conf'"
@@ -7918,7 +7917,6 @@ __choose_prog_to_build() {
         install_hblock
         install_open_eid
         install_binance
-        install_cointop
         install_cloudflare_speed_cli
         install_electrum_wallet
         install_revanced
@@ -7956,6 +7954,7 @@ __choose_prog_to_build() {
         install_android_command_line_tools
         install_chezmoi
         install_anything_sync
+        install_ibkr_tws
     )
 
     report 'what do you want to build/install?'
@@ -8448,15 +8447,26 @@ install_binance() {
 
 
 # https://www.interactivebrokers.ie/en/trading/download-tws.php
+# Note the installer starts a GUI wizard!
+#
+# installation via their sh script, but versions can be curled from:
+# ❯ curl 'https://download2.interactivebrokers.com/installers/tws/latest-standalone/version.json?callback=twslatest_callback'  # latest
+# ❯ curl 'https://download2.interactivebrokers.com/installers/tws/stable-standalone/version.json?callback=twsstable_callback'  # stable
 install_ibkr_tws() {
-    true  # TODO
-}
+    local url ver
+    #https://download2.interactivebrokers.com/installers/tws/latest-standalone/tws-latest-standalone-linux-x64.sh  # latest, offline (doesn't self-update)
+    #https://download2.interactivebrokers.com/installers/tws/latest/tws-latest-linux-x64.sh  # latest, self-uppdating
+    #https://download2.interactivebrokers.com/installers/tws/stable/tws-stable-linux-x64.sh  # stable, self-updating
+    url='https://download2.interactivebrokers.com/installers/tws/stable/tws-stable-linux-x64.sh'
 
+    # we'd track version only if installing the offline version, not self-updating one:
+    #ver="$(resolve_ver "$url")" || return 1  # alternatively curl-grep version directly from above-listed /version.json assets
+    #is_installed "$ver" tws && return 2
+    [[ -d /progs/tws ]] && { report "[/progs/tws] already installed"; return 0; }
 
-# https://github.com/cointop-sh/cointop
-# DEPRECATED -- archived in '25
-install_cointop() {
-    install_bin_from_git -N cointop cointop-sh/cointop '_linux_amd64.tar.gz'
+    exe "bb -DM -s @include=base,x11,drm -s 'mounts./progs=bind' \
+        sh -c 'mkdir /tmp/install-tws && cd /tmp/install-tws && curl -fsSL -o tws-install.sh \"$url\" && chmod +x tws-install.sh && ./tws-install.sh'" || return 1
+    #add_to_dl_log  tws "$ver"
 }
 
 
