@@ -1,5 +1,0 @@
-# from https://github.com/LukeSmithxyz/voidrice/blob/master/.local/share/applications/rss.desktop
-[Desktop Entry]
-Type=Application
-Name=RSS feed addition
-Exec=/usr/bin/env rssadd %U

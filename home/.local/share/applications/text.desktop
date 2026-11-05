@@ -1,5 +1,0 @@
-# from https://github.com/LukeSmithxyz/voidrice/blob/master/.local/share/applications/text.desktop
-[Desktop Entry]
-Type=Application
-Name=Text editor
-Exec=/usr/bin/env urxvtc -e nvim %u
