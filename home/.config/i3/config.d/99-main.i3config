@@ -665,7 +665,7 @@ assign [class="^OWASP ZAP"]              $w8
 assign [class="^Deluge"]                 $w8
 # IBKR:
 #assign [class="^install4j-jclient-Launcher$"]                 $w8
-assign [class="^install4j-jclient-Launcher$" instance="^sun-awt-X11-X(Window|Frame)Peer$"]  $w8
+assign [class="^install4j-jclient-Launcher$" instance="^(install4j-jclient-Launcher|sun-awt-X11-X(Window|Frame)Peer)$"]  $w8
 # }}}
 
 

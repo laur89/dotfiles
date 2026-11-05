@@ -38,7 +38,8 @@ shift "$((OPTIND - 1))"
 # note one interesting layout is making snapshots its subject subvolume siblings, see
 # https://bbs.archlinux.org/viewtopic.php?pid=1766676#p1766676
 #
-# TODO: can we grep ID=1000 username from /etc/passwd or elsewhere, and make /home/<user>/.cache a separate BTRFS subvolume and I mark that directory as nodatacow
+# TODO: can we grep ID=1000 username from /etc/passwd or elsewhere, and make /home/<user>/.cache a separate BTRFS subvolume and I mark that directory as nodatacow?
+# TODO2: /var/lib/libvirt/images user-counterpoint (i.e. when virsh is used w/ `--connect "qemu:///session"`) is "~/.local/share/libvirt/images"
 if [ $# -eq 0 ]; then
     # default subvolume-to-mountpoint mappings to create:
     # - note /var/log/journal is automatically set NOCOW, so no need to do it ourselves
