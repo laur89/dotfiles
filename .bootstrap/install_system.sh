@@ -663,9 +663,16 @@ setup_systemd() {
 
     # user systemd files:
     #
-    # Note that user services will only run while a user is logged in unless you
-    # explicitly enable them to run at boot with $ loginctl enable-linger <username>.
+    # Note that user services will only run while a user is logged in unless we
+    # explicitly enable them to run at boot with `sudo loginctl enable-linger $USER`;
     # "linger" means remain after logout, but also start at boot.
+    #
+    # Without linger, logging out of our last session stops user@$EUID.service and removes /run/user/$EUID,
+    # so the dbus bind mounts go stale on the next login, so systemd system/global units binding it would
+    # fail (we might bind that dir for dbus, e.g. to send notifications).
+    # Lingering keeps the user manager and its runtime directory alive across logouts.
+    exe "sudo loginctl enable-linger $USER"
+
     for dir in "${usr_sysd_src[@]}"; do
         __process --user "$dir" "$usr_sysd_target" || continue
     done
@@ -1685,7 +1692,7 @@ install_deps() {
     is_native && py_install bctl  # brightness control, https://github.com/laur89/bctl
 
     # bubblewrap/bwrap sandbox script  # https://github.com/haridusministeerium/bubblebox
-    install_from_url  bb 'https://raw.githubusercontent.com/haridusministeerium/bubblebox/refs/heads/master/bb'
+    install_from_url  bb 'https://raw.githubusercontent.com/haridusministeerium/bubblebox/refs/heads/master/bb.py'
 
     # work deps:  # TODO remove block?
     #if [[ "$PROFILE" == work ]]; then
@@ -4666,7 +4673,7 @@ EOF
     exe "bb -DM -j '$json_conf' sh -c 'curl -fsSL https://claude.ai/install.sh | bash'" || return 1
     # NOTE: we don't move to ~/.local/bin/ as we don't want it to be used outside of sandbox
     #exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/sandbox-bin/'" || return 1
-    exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/overlays/local-bin/upper/'" || return 1
+    exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/overlays/home-$EUID/.local/bin/_ol_upper/'" || return 1
     is_dir_empty "$tmpdir" || err "[$tmpdir] did not remain empty, but contains something unexpected!"  # sanity
     add_to_dl_log  claude "$ver"
 
@@ -7197,7 +7204,10 @@ install_kvm() {
         virt-viewer
     '
 
-    add_to_group libvirt  # in order to manage virtual machines as a regular user
+    add_to_group  libvirt  # in order to manage root virtual machines as a regular user (i.e. w/ the `--connect "qemu:///system"`opt)
+    exe 'sudo virsh net-autostart default'  # make sure the default system NAT network is started
+                                            # at boot (can also be done in virt-manager GUI: Edit →
+                                            # Connection Details → Virtual Networks → default, then tick “On Boot”)
 }
 
 
@@ -9093,19 +9103,27 @@ setup_earlyoom() {
     is_f -nm 'cannot configure earlyoom systemd service' "$file" || return 1
     # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
     sudo -C64 install -DCTm644 <(cat <<EOF
+# require user session to make sure dbus socket is available at launch to bind
+# to; requires user linger to be enabled!
+[Unit]
+Wants=user@$EUID.service
+After=user@$EUID.service
 [Service]
+RestartSec=5
 # note we run as our regular user & bind \$DBUS_SESSION_BUS_ADDRESS just so
 # the notification script is able to push notif over the dbus.
 DynamicUser=false
 User=$USER
-# we need tmpfs so dirs under /home/laur... can be bound:
+# we need tmpfs so dirs under /home/$USER/... can be bound:
 ProtectHome=tmpfs
 # allow access to our notifier script, as default service hardening hides it.
 # /data/scripts/shell contains e.g. our shell __utils that's imported by many scripts/services;
 # likewise, ~/.config/shell contains stuff (like env vars) referenced from /etc our scripts use
-BindReadOnlyPaths=$BASE_DATA_DIR/scripts  $HOME/.config/shell
+BindReadOnlyPaths=$BASE_DATA_DIR/scripts  $HOME/.config/shell  /run/user/$EUID/bus
+# TODO: why are these 2 needed? they should be defined/sorted in ~/.config/shell/env_vars:
+# TODO2: or perhaps real issue of missing notif is [-/run/user/$EUID/bus] -- it doesn't exist when the service starts (as user hasn't logged in)? think that used to be the case.
+#Environment=XDG_RUNTIME_DIR=/run/user/$EUID
 #Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$EUID/bus
-BindReadOnlyPaths=-/run/user/$EUID/bus
 EOF
 ) "${file}.d/10-allow-access-to-scripts.conf" || err "installing earlyoom service drop-in config failed w/ $?"
 }
