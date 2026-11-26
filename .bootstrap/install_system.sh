@@ -25,6 +25,7 @@
 #------------------------
 set -o pipefail
 shopt -s nullglob  # unmatching globs to expand into empty string/list instead of being left unexpanded
+shopt -s extglob   # enable extended pattern matching features
 
 TMP_DIR=/tmp  # changeable via an option (e.g. in VMs /tmp tmpfs might not be large enough)
 readonly KRING="$HOME/.local/share/kring.sala"  # note location is referenced in db's AutoOpen section/group
@@ -82,8 +83,8 @@ unset _IS_WIN _IS_VIRT _IS_VIRTUALBOX _IS_NATIVE DISPLAY_MANAGER_INSTALLED
 #------------------------
 #--- Global Constants ---
 #------------------------
-readonly BASE_DATA_DIR="/data"  # try to keep this value in sync with equivalent defined in $SHELL_ENVS;
-readonly BASE_PROGS_DIR="/progs"
+readonly BASE_DATA_DIR='/data'  # try to keep this value in sync with equivalent defined in $SHELL_ENVS;
+readonly BASE_PROGS_DIR='/progs'
 readonly BASE_BUILDS_DIR="$BASE_PROGS_DIR/custom_builds"  # hosts our built progs and/or their .deb packages;
 # !! note homeshick env vars are likely also defined/duplicated in our env_var files !!
 readonly BASE_HOMESICK_REPOS_LOC="$HOME/.homesick/repos"  # !! keep real location in $HOME! otherwise some apparmor whitelisting won't work (eg for msmtp)
@@ -114,7 +115,7 @@ declare -A HOSTNAME_TO_PLATFORM=(
 )
 
 declare -a MANUAL_STEPS=(  # note this list is potentially modified later on
-    'intelliJ toolbox to [/progs/jetbrains-toolbox]'
+    'via bb: intelliJ toolbox to [/progs/jetbrains-toolbox]'
     'install tmux plugins (prefix+I)'
     'ublock additional configs (EST, social media, ...)'
     'ublock whitelist, filters (should be saved somewhere)'
@@ -612,45 +613,90 @@ setup_systemd() {
     is_d -m 'skipping systemd file(s) installation' "$global_sysd_target" || return 1
     ensure_d "$usr_sysd_target" || return 1
 
+    __unit_links() {  # usage: __unit_links my-unit[@].<type>  -> NUL-delimited paths on stdout
+        local unit="$1" dir="$2"
+
+        local pat=${unit//\\/\\\\}  # escape backslashes for find's glob matching
+        local name=$pat
+        [[ $unit == *@.* ]] && name=${pat/@./@*.}  # template unit
+
+        find "$dir" -maxdepth 2 -type l -lname "*/$pat" \
+          \( \
+               \( ! -path "$dir/*/*" ! -name "$pat" \) \
+            -o -path "$dir/*.wants/$name" \
+            -o -path "$dir/*.requires/$name" \
+            -o -path "$dir/*.upholds/$name" \
+          \) -print0
+    }
+
+    # remove existing unit links, and re-enable this unit (or its instances, if
+    # templated unit)
+    __clean_links_and_enable() {
+        local user sudo unit dir links instances
+        [[ "$1" == --user ]] && { readonly user='--user'; shift; } || sudo=sudo
+        unit="$1"; dir="$2"
+        mapfile -d '' links < <(__unit_links "$unit" "$dir")
+        #printf '%s\n' "${links[@]}"  # dry-run: show what would be removed
+        if [[ "$unit" == *@.* ]]; then
+            # Record unique enabled template instance names (dependency links only, not aliases)
+            local seen l base
+            declare -A seen=()
+            instances=()
+            for l in "${links[@]}"; do
+                [[ $l == */*.@(wants|requires|upholds)/* ]] || continue  # note this needs extglob
+                base=${l##*/}
+                [[ -z ${seen[$base]} ]] && { seen[$base]=1; instances+=("$base"); }
+            done
+        else
+            instances=("$unit")  # if not a template unit, then always track for enabling
+        fi
+        #printf 'instances: %s\n' "${instances[@]}"  # dry-run/debug
+
+        # Delete all links:
+        (( ${#links[@]} )) && $sudo rm -- "${links[@]}"
+        # Re-enable units (including template instances!):
+        # note do not use the '--now' flag with systemctl enable, as some units
+        # might be listening on something like sleep.target or battery.target - those shouldn't be started like that!
+        if (( ${#instances[@]} )); then
+            exe "${sudo:+sudo }systemctl ${user:+--user }enable --no-reload --no-warn -- ${instances[*]}" || err "enabling ${user:+user}${sudo:+global} systemd unit [$unit] failed w/ [$?]"
+        fi
+    }
+
     __var_expand_move() {
-        local sudo in outf tmpfile
-        [[ "$1" == -s ]] && { shift; readonly sudo=TRUE; }
+        local sudo inf outf
+        [[ "$1" == -s ]] && { shift; readonly sudo=sudo; }
+        inf="$1"; outf="$2"
 
-        in="$1"; outf="$2"
-        tmpfile="$TMP_DIR/.sysd_setup-$RANDOM"
-
-        is_f -n "$in" || return 1
-        exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$in' >| '$tmpfile'" || { err "sed-ing systemd file [$in] failed"; return $?; }
-        exe "${sudo:+sudo }install -m644 -CT '$tmpfile' '$outf'" || { err "installing [$tmpfile] failed"; return 1; }
+        is_f -n "$inf" || return 1
+        # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
+        $sudo ${sudo:+-C64} install -CTm644 <(sed --follow-symlinks "s/{USER_PLACEHOLDER}/$USER/g" "$inf") \
+            "$outf" || { err "${sudo:+sudo-}installing [$inf] to [$outf] failed w/ $?"; return 1; }
         return 0
     }
 
     __process() {
-        local usr sudo dir tdir node fname t fname f
+        local user sudo dir tdir node unit t f
 
-        [[ "$1" == --user ]] && { readonly usr=TRUE; shift; } || sudo='-s'
+        [[ "$1" == --user ]] && { readonly user='--user'; shift; } || sudo='-s'
         readonly dir="$1"; readonly tdir="$2"  # indir, target_dir
 
         is_d -nq "$dir" || return 1
         for node in "$dir/"*; do
-            fname="$(basename -- "$node")"
-            fname="${fname/\{USER_PLACEHOLDER\}/$USER}"  # replace the placeholder in filename in case it's templated servicefile
+            unit="$(basename -- "$node")"  # or  unit=${node##*/}
+            unit="${unit/\{USER_PLACEHOLDER\}/$USER}"  # replace the placeholder in filename in case it's templated servicefile
 
             # valid systemd units listed @ https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
             # as of '25 they are (ctrl+f following line in above page): ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice", or ".scope".
-            if [[ -f "$node" && "$node" =~ \.(service|socket|device|mount|automount|swap|target|path|timer|slice|scope)$ ]]; then  # note we require certain suffixes
-                __var_expand_move $sudo "$node" "$tdir/$fname" || continue
-                [[ "$node" == *@.* ]] && continue  # skip as cannot enable (uninstantiated) template units
-
-                # note do not use the '--now' flag with systemctl enable, as some units
-                # might be listening on something like sleep.target or battery.target - those shouldn't be started like that!
-                exe "${sudo:+sudo }systemctl ${usr:+--user }enable --no-warn '$fname'" || { err "enabling ${usr:+user}${sudo:+global} systemd unit [$fname] failed w/ [$?]"; continue; }
+            # note .device & .scope should not be allowed
+            if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then  # note we require certain suffixes
+                __var_expand_move $sudo "$node" "$tdir/$unit" || continue
+                __clean_links_and_enable $user "$unit" "$tdir"
             elif [[ "$node" == *.d ]] && is_d -nq "$node"; then
-                t="$tdir/$fname"
+                t="$tdir/$unit"
                 for f in "$node/"*; do
                     [[ "$f" == *.conf ]] && is_f -n "$f" || continue  # note we require certain suffix
                     ensure_d $sudo "$t" || continue
-                    __var_expand_move $sudo "$f" "$t/$(basename -- "$f")" || continue
+                    __var_expand_move $sudo "$f" "$t/$(basename -- "$f")" || continue  # or  ${f##*/}
                 done
             fi
         done
@@ -681,7 +727,7 @@ setup_systemd() {
     exe 'systemctl --user daemon-reload'  # --user flag manages the user services under ~/.config/systemd/user/
     exe 'sudo systemctl daemon-reload'
 
-    unset __var_expand_move __process
+    unset __var_expand_move __process __clean_links_and_enable __unit_links
 }
 
 
@@ -780,6 +826,7 @@ setup_gnome_keyring_pam_module() {
 # without this setuid bit setting you'll get following err in journal:
 # > authproto_pam[163261]: pam_unix(common-auth:account): setuid failed: Operation not permitted
 # - see also: https://github.com/google/xsecurelock/issues/186
+# TODO: x11
 setup_xsecurelock() {
     local f='/usr/libexec/xsecurelock/authproto_pam'
     is_pkg_installed  xsecurelock || return 1
@@ -1723,13 +1770,6 @@ install_deps() {
 setup_dirs() {
     local dir opts
 
-    # could also use /usr/share/bash-completion/completions
-    # NOTE: this location is used/picked up by the `bash-completion` package, per https://github.com/scop/bash-completion#faq
-    #
-    # native bash completions dir could be found via `pkg-config --variable=completionsdir bash-completion`
-    readonly BASH_COMPLETIONS="$XDG_DATA_HOME/bash-completion/completions"  # cannot set before importing SHELL_ENVS!
-                                                                            # note this path is likely referenced also in/from our bubblebox config
-
     # create dirs:
     for dir in \
             $TMP_DIR \
@@ -1747,6 +1787,7 @@ setup_dirs() {
             $BASE_DATA_DIR/dev \
             $BASE_DATA_DIR/repositories \
             $BASE_DATA_DIR/repositories/maven \
+            $BASE_DATA_DIR/repositories/gradle \
             $BASE_DATA_DIR/Downloads \
             $BASE_DATA_DIR/Downloads/mutt \
             $BASE_DATA_DIR/Videos \
@@ -2213,17 +2254,20 @@ source_shell_conf() {
             done
         fi
     fi
+    # skip common funs import - we don't need 'em, and might cause conflicts:
+    #[[ -r "$HOME/.config/shell/funcs.sh" ]] && source "$HOME/.config/shell/funcs.sh"
 
-    if ! type __BASH_FUNS_LOADED_MARKER > /dev/null 2>&1; then
-        # skip common funs import - we don't need 'em, and might cause conflicts:
-        #[[ -r "$HOME/.config/shell/funcs.sh" ]] && source "$HOME/.config/shell/funcs.sh"
+    # now we can define vars that potentially depend on imported shell env vars:
+    # --------------------------------------------------------------------------
 
-        if [[ -d "$HOME/.bash_funs_overrides" ]]; then
-            for i in "$HOME/.bash_funs_overrides/"*; do
-                [[ ! -s "$i" ]] || source "$i"
-            done
-       fi
-    fi
+    # could also use /usr/share/bash-completion/completions
+    # NOTE: this location is used/picked up by the `bash-completion` package, per https://github.com/scop/bash-completion#faq
+    #
+    # native bash completions dir could be found via `pkg-config --variable=completionsdir bash-completion`
+    readonly BASH_COMPLETIONS="$XDG_DATA_HOME/bash-completion/completions"  # note this path is likely referenced also in/from our bubblebox config
+
+    readonly BB_OLAY_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/overlays"  # configured/set in ~/.config/bubblebox/config.yaml
+    readonly BB_DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/app-bind"  # configured/set in ~/.config/bubblebox/config.yaml
 }
 
 
@@ -2247,8 +2291,9 @@ setup_mok() {
         # TODO: mokutil here exits w/ 1 on success, so cannot use w/ pipefail:
         #sudo mokutil --test-key "$cert_file" | grep -q 'is already enrolled' || { err "[$cert_file] not enrolled, verify MOK!"; return 1; }
         local i="$(sudo mokutil --test-key "$cert_file")"
-        grep -qF 'is already enrolled' <<< "$i" || { err "[$cert_file] not enrolled, verify MOK!"; return 1; }
-        return 0
+        grep -qF 'is already enrolled' <<< "$i" && return 0
+        err "[$cert_file] not enrolled, verify MOK!"
+        return 1
     fi
 
     is_noninteractive && { err "do not exec $FUNCNAME() in non-interactive mode; make sure to manually re-run this step!"; return 1; }
@@ -2264,7 +2309,7 @@ setup_mok() {
         conf_dir='/etc/dkms/framework.conf.d'
         f="$COMMON_PRIVATE_DOTFILES/backups/use_user_mok.conf"
 
-        is_d -m "cannot setup DKMS to use our MOK keys" "$conf_dir" || return 1
+        is_d -m 'cannot setup DKMS to use our MOK keys' "$conf_dir" || return 1
         is_f -nm 'skipping DKMS config to use our MOK keys' "$f" || return 1
 
         exe "sudo install -m644 -C '$f' '$conf_dir'" || { err "installing [$f] to [$conf_dir] failed w/ $?"; return 1; }
@@ -4527,7 +4572,8 @@ install_aider_desk() {  # https://github.com/hotovo/aider-desk
 #    - crazy extendible, e.g. see it's (arguably bloated) oh-my-pi extension
 install_opencode() {  # https://github.com/anomalyco/opencode
     # alternatively install via mise: `mise use -g opencode`
-    install_bin_from_git -d "$XDG_DATA_HOME/bubblebox/common/sandbox-bin" -N opencode anomalyco/opencode 'opencode-linux-x64.tar.gz'
+    #install_bin_from_git -d "$XDG_DATA_HOME/bubblebox/common/sandbox-bin" -N opencode anomalyco/opencode 'opencode-linux-x64.tar.gz'
+    install_bin_from_git -d "$BB_OLAY_ROOT/home/.local/bin/_ol_upper" -N opencode anomalyco/opencode 'opencode-linux-x64.tar.gz'
 }
 
 
@@ -4659,11 +4705,12 @@ install_setup_claude() {  # https://code.claude.com/docs/en/terminal-guide#macos
     is_installed "$ver" claude && return 2
 
     tmpdir="$TMP_DIR/.install-claude-$RANDOM"
+    #"~/.local/bin": "overlay-auto-create",  <- alternative to bind-create; but ~/.local/bin _ol_upper dir is already gitkept
     json_conf=$(cat <<EOF
 {
   "include": ["base-simple"],
   "mounts": {
-    "$HOME/.local/bin":   "bind-create:$tmpdir",
+    "~/.local/bin":       "bind-create:$tmpdir",
     "{xdg_data}/claude":  "bind-create:{xdg_data}/bubblebox/common/claude/data",
     "{xdg_state}/claude": "bind-create:{xdg_data}/bubblebox/common/claude/state"
   }
@@ -4672,8 +4719,7 @@ EOF
 )
     exe "bb -DM -j '$json_conf' sh -c 'curl -fsSL https://claude.ai/install.sh | bash'" || return 1
     # NOTE: we don't move to ~/.local/bin/ as we don't want it to be used outside of sandbox
-    #exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/sandbox-bin/'" || return 1
-    exe "mv -f -- '$tmpdir/claude' '$XDG_DATA_HOME/bubblebox/common/overlays/home-$EUID/.local/bin/_ol_upper/'" || return 1
+    exe "mv -f -- '$tmpdir/claude' '$BB_OLAY_ROOT/home/.local/bin/_ol_upper/'" || return 1
     is_dir_empty "$tmpdir" || err "[$tmpdir] did not remain empty, but contains something unexpected!"  # sanity
     add_to_dl_log  claude "$ver"
 
@@ -4696,7 +4742,7 @@ EOF
         local conf
         for conf; do
             _add_mcp_server fff        "$conf" '{"type":"stdio","command":"fff-mcp","args":[]}'
-            _add_mcp_server serena     "$conf" '{"type":"stdio","command":"serena","args":["start-mcp-server","--context=claude-code","--project-from-cwd"]}'  # see https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
+            _add_mcp_server serena     "$conf" '{"type":"stdio","command":"mise","args":["exec","--","serena","start-mcp-server","--context=claude-code","--project-from-cwd"]}'  # see https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
             _add_mcp_server codegraph  "$conf" '{"type":"stdio","command":"codegraph","args":["serve","--mcp"]}'
             _add_mcp_server graymatter "$conf" '{"type":"stdio","command":"graymatter","args":["mcp","serve","--no-create"]}'  # from https://github.com/angelnicolasc/graymatter#global-install-all-projects
         done
@@ -5121,6 +5167,7 @@ install_setup_mise() {
 
         # trust our user config, otherwise the initial installation of e.g. ly fails; see https://github.com/jdx/mise/discussions/8088
         # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
+        # TODO: this assumes root's mise config will never contain _anything_ else.
         sudo -C64 install -DCTm644 <(printf '[settings]\ntrusted_config_paths=["%s/.config/mise/config.toml"]' "$HOME") \
             /root/.config/mise/config.toml || err "trusting $USER mise config failed w/ $?"
     }
@@ -6654,12 +6701,17 @@ install_from_repo() {
         #psensor  # GTK+ application for monitoring hardware sensors; unsure, but maybe x11?
         #xsensors  # xsensors reads data from the libsensors library regarding hardware health such as temperature, voltage and fan speed and displays the information in a digital read-out; https://github.com/Mystro256/xsensors
         hardinfo2  # !! good GUI !!; offers System Information and Benchmark for Linux Systems. https://github.com/hardinfo2/hardinfo2
-        mesa-utils  # hardinfo2 suggested pkg
+        mesa-utils  # hardinfo2 suggested pkg: glxinfo is needed to get OpenGL info
+        iperf3      # hardinfo2 suggested pkg: used to benchmark internal network speed
         inxi  # full featured system information script (cli); `inxi -e` to see full/expanded report; https://smxi.org/docs/inxi.htm
         lshw  # list hardware; https://github.com/lyonel/lshw
         macchanger  # utility for manipulating the MAC address of network interfaces; https://github.com/alobbs/macchanger
         #nftables  # debian default since Buster!
-        firewalld  # nft wrapper
+        firewalld  # nft wrapper; note firewalld writes its own nftables rules from its zone definitions:
+                   #   - the public zone with target: default rejects new inbound connections except those listed;
+                   #   - replies to your own outgoing connections are always allowed;
+                   #   - loopback is always trusted.
+                   # `sudo nft list table inet firewalld` to show the generated rules.
         fail2ban
         #udisks2  # D-Bus service to access and manipulate storage devices; https://www.freedesktop.org/wiki/Software/udisks/ ; commented out as it's already a dependency of udiskie we use
         udiskie  # a udisks2 front-end that allows to manage removable media ; https://github.com/coldfix/udiskie
@@ -6903,7 +6955,7 @@ install_from_repo() {
         arc-theme
         numix-gtk-theme
         numix-icon-theme  # possibly used by bctl config
-        papirus-icon-theme  # possibly used by dunst
+        papirus-icon-theme  # possibly used by dunst & some of our .desktop files
         #materia-gtk-theme  # TODO: not avail for testing in aug '25
         gtk-3-examples  # provides gtk3-widget-factory command to test gtk3 look-and-feel; note gtk3 is deprecated, support is dropped once gtk5 is released
         gtk-4-examples  # provides gtk4-widget-factory command to test gtk3 look-and-feel
@@ -8706,9 +8758,13 @@ setup_seafile() {
 #
 # some commands:
 # - list ruleset:
-#    sudo nft list ruleset
-enable_fw() {
+#    `sudo nft list ruleset`
+# - show firewalld-generated rules:
+#    `sudo nft list table inet firewalld`
+config_fw() {
+    # TODO: do we need to enable this service if we have firewalld installed?:
     exe 'sudo systemctl enable nftables.service'
+
     # enable kdeconnect:
     # note 'kdeconnect' here is one of pre-defined services, see all via `firewall-cmd --get-services`
     exe 'sudo firewall-cmd --permanent --zone=public --add-service=kdeconnect'
@@ -9032,7 +9088,7 @@ post_install_progs_setup() {
     is_virtualbox && add_to_group vboxsf  # add user to vboxsf group (to be able to access mounted shared folders);
     #exe "newgrp vboxusers"                  # log us into the new group; !! will stop script execution
     #configure_ntp_for_work  # TODO: confirm if ntp needed in WSL
-    is_native && enable_fw
+    is_native && config_fw
     verify_nsswitch
     #add_to_group fuse  # not needed anymore?
     setup_firefox
