@@ -90,6 +90,7 @@ readonly BASE_BUILDS_DIR="$BASE_PROGS_DIR/custom_builds"  # hosts our built prog
 readonly BASE_HOMESICK_REPOS_LOC="$HOME/.homesick/repos"  # !! keep real location in $HOME! otherwise some apparmor whitelisting won't work (eg for msmtp)
 readonly COMMON_DOTFILES="$BASE_HOMESICK_REPOS_LOC/dotfiles"
 readonly COMMON_PRIVATE_DOTFILES="$BASE_HOMESICK_REPOS_LOC/private-common"
+readonly CZ_DOTFILES="$HOME/.local/share/chezmoi"
 PRIVATE__DOTFILES=''  # installation specific private castle location (eg for 'work' or 'personal')
 PLATFORM_DOTFILES=''  # platform-speific castle location for machine-specific configs; optional
 
@@ -337,8 +338,13 @@ setup_udev() {
 #   - list remotes: `flatpak remotes -d`
 #   - flatpak info --show-permissions com.github.PintaProject.Pinta
 #   - flatpak permission-show com.github.PintaProject.Pinta
+#   - `flatpak run --verbose org.ferdium.Ferdium --enable-logging=stderr --v=1` -- run verbosely
+#   - `flatpak info --show-permissions <app-id>` - shows the overall permissions
+#   - if flatpak run hangs with no output whatsoever, check if we have some
+#     hanging mounts (e.g. keybase has caused issues in the back): `for d in /*; do timeout 3 stat -f "$d" >/dev/null || echo "stuck: $d"; done`
 # fyi:
-# - app data is under host's ~/.var/
+# - ~/.var/app/ contains per-user app config
+# - ~/.local/share/flatpak/overrides/global -- flatpak main overrides
 install_flatpak() {
     # - flatseal is GUI app to manage perms
     #   - also avail as flatpak: https://flathub.org/en/apps/com.github.tchx84.Flatseal
@@ -1751,12 +1757,16 @@ install_deps() {
     # laptop deps:
     is_native && is_laptop && _install_laptop_deps; unset _install_laptop_deps
 
-
-    # install npm_modules:
+    # install _global_ npm_modules:
     # https://github.com/neovim/node-client  # TODO: consider removal
     # https://github.com/FredrikNoren/ungit  # note: electron pkgs also avail under /releases
     # https://github.com/sindresorhus/fast-cli  # TODO: consider removal
     #
+    # TODO: if node is managed by mise, then we could/should install global
+    # tools in the [tools] section of ~/.config/mise/config.toml (see https://github.com/jdx/mise/discussions/15772#discussioncomment-19650865)
+    #
+    # - to update all global pkgs: `npm update -g`
+    # - rebuild already-installed pkgs: `npm rebuild -g` -- e.g. when we upgrade nodejs ver and must recompile all C++ addons with the new binary
     exe "$NPM_PRFX npm install -g \
         neovim \
         ungit \
@@ -1786,8 +1796,14 @@ setup_dirs() {
             $BASE_BUILDS_DIR \
             $BASE_DATA_DIR/dev \
             $BASE_DATA_DIR/repositories \
-            $BASE_DATA_DIR/repositories/maven \
-            $BASE_DATA_DIR/repositories/gradle \
+            $BASE_DATA_DIR/repositories/maven/host \
+            $BASE_DATA_DIR/repositories/maven/sandbox \
+            $BASE_DATA_DIR/repositories/gradle/host \
+            $BASE_DATA_DIR/repositories/gradle/sandbox \
+            $BASE_DATA_DIR/repositories/nodejs/host \
+            $BASE_DATA_DIR/repositories/nodejs/sandbox \
+            $BASE_DATA_DIR/repositories/python/host \
+            $BASE_DATA_DIR/repositories/python/sandbox \
             $BASE_DATA_DIR/Downloads \
             $BASE_DATA_DIR/Downloads/mutt \
             $BASE_DATA_DIR/Videos \
@@ -4613,12 +4629,12 @@ install_jdtls() {  # https://github.com/eclipse-jdtls/eclipse.jdt.ls#installatio
 #   - they have paid jetbrains plugin that supposedly offers way better perf: https://oraios.github.io/serena/02-usage/025_jetbrains_plugin.html
 #   - see claude-specific setup @ https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
 install_agentic_lsp() {
-    # TODO: need to -n/@include also mise profile? (for py runtimes):
-    #exe 'bb -DM -i base,py  uv tool install -p 3.13 serena-agent' || return $?
+    # NOTE: serena requires specific runtime to be avail; install it:
+    exe 'bb -DM -i py-tools-sandbox -- uv python install 3.13'
 
-    exe 'bb -DM -i base,py -- uv tool install --upgrade serena-agent' || return $?
-    # or why not pipx:
-    #exe 'bb -DM -i base,py pipx install serena-agent' || return $?
+    # NOTE: some of serena's dependencies require wheel building, hence --no-config (i.e. to opt out of our configured no-build config):
+    exe 'bb -DM -i py-tools-sandbox -- uv tool install -p 3.13 --upgrade \
+            --no-config --exclude-newer P7D "serena-agent>=2"' || return $?
 
     # `serena init` writes into $SERENA_HOME, so have to run it from the actual end-sandbox(es):
     exe 'bb -DM -i dev-work -- serena init' || return $?
@@ -4636,7 +4652,7 @@ install_agentic_lsp() {
 # - mcp addition in claude.json -- done in this function
 #
 # - to quickly compare required config changes against latest upstream, do
-#   - $ bb -i base-simple,mise zsh
+#   - $ bb -i base-simple,mise-tools zsh
 #   - $ NPM_CONFIG_PREFIX=/tmp/cg npm i -g @colbymchenry/codegraph
 #   - $ /tmp/cg/bin/codegraph install --yes
 #   OR, even cleaner:
@@ -4647,7 +4663,7 @@ install_agentic_lsp() {
 #   - $ cat ~/.claude/settings.json
 #   - $ cat ~/.claude/CLAUDE.md
 install_codegraph() {
-    exe "bb -DM -i base,mise,node -- npm i -g @colbymchenry/codegraph" || return 1
+    exe 'bb -DM -i node-tools-sandbox -- npm i -g @colbymchenry/codegraph' || return 1
 }
 
 
@@ -5986,8 +6002,7 @@ rb_install() {
 }
 
 
-# - ~/.var/app/ contains user-specific app config
-# - ~/.local/share/flatpak/overrides/global -- flatpak config
+# useful config/debug info @ install_flatpak
 fp_install() {  # flatpak install
     local opt link ref bin remote OPTIND
 
@@ -6874,7 +6889,8 @@ install_from_repo() {
         iotop  # top-like I/O monitor; handy for answering the question "Why is the disk churning so much?"
         ncdu  # ncurses disk usage viewer
         pydf  # fully colourised df(1)-clone written in Python; https://github.com/garabik/pydf - or perhaps https://salsa.debian.org/salvage-team/pydf/ - see https://github.com/garabik/pydf/issues/9 ??
-        duf  # Disk Usage/Free Utility - a better 'df' alternative
+        duf  # Disk Usage/Free Utility - a better 'df' alternative -- https://github.com/muesli/duf
+             # see also dua (https://github.com/Byron/dua-cli)
         dysk  # another df alternative
         nethogs  # small 'net top' tool. Instead of breaking the traffic down per protocol or per subnet,
                  # like most tools do, it groups bandwidth by process; https://github.com/raboof/nethogs
@@ -7777,6 +7793,10 @@ choose_step() {
         exit $e
     fi
 
+    if [[ "$TMP_DIR" == /tmp ]]; then
+        TMP_DIR+="/.${SELF}.$RANDOM"  # otherwise e.g. our `bb` commands might fail as it doesn't allow binding /tmp, $HOME etc
+        mkdir "$TMP_DIR" || exit 1
+    fi
     exe "cd -- '$TMP_DIR'" || fail  # not needed, but just in case to keep accidental trash in tmp;
                                     # also keep this _after_ restarting w/ `script`
     trap 'cleanup; exit' EXIT HUP INT QUIT PIPE TERM;
@@ -8509,25 +8529,27 @@ install_binance() {
 
 
 # https://www.interactivebrokers.ie/en/trading/download-tws.php
-# Note the installer starts a GUI wizard!
+# !! Note the installer starts a GUI wizard! in the wizard, select "/progs/tws" as install dir -- and allow to overwrite, as bb already creates the dir.
 #
 # installation via their sh script, but versions can be curled from:
 # ❯ curl 'https://download2.interactivebrokers.com/installers/tws/latest-standalone/version.json?callback=twslatest_callback'  # latest
 # ❯ curl 'https://download2.interactivebrokers.com/installers/tws/stable-standalone/version.json?callback=twsstable_callback'  # stable
 install_ibkr_tws() {
-    local url ver
+    local url t ver
     #https://download2.interactivebrokers.com/installers/tws/latest-standalone/tws-latest-standalone-linux-x64.sh  # latest, offline (doesn't self-update)
     #https://download2.interactivebrokers.com/installers/tws/latest/tws-latest-linux-x64.sh  # latest, self-uppdating
-    #https://download2.interactivebrokers.com/installers/tws/stable/tws-stable-linux-x64.sh  # stable, self-updating
-    url='https://download2.interactivebrokers.com/installers/tws/stable/tws-stable-linux-x64.sh'
+    url='https://download2.interactivebrokers.com/installers/tws/stable/tws-stable-linux-x64.sh'  # stable, self-updating
+    t='/progs/tws'
 
     # we'd track version only if installing the offline version, not self-updating one:
     #ver="$(resolve_ver "$url")" || return 1  # alternatively curl-grep version directly from above-listed /version.json assets
     #is_installed "$ver" tws && return 2
-    [[ -d /progs/tws ]] && { report "[/progs/tws] already installed"; return 0; }
+    [[ -d "$t" ]] && { report "[$t] already installed"; return 0; }
 
-    exe "bb -DM -s @include=base,x11,drm -s 'mounts./progs=bind' \
-        sh -c 'mkdir /tmp/install-tws && cd /tmp/install-tws && curl -fsSL -o tws-install.sh \"$url\" && chmod +x tws-install.sh && ./tws-install.sh'" || return 1
+    exe "bb -DM -s @include=base,x11 \
+      -s 'mounts.$t=bind-create' \
+      -s 'network.allow=[\"*.interactivebrokers.com\"]' \
+      sh -c 'mkdir /tmp/install-tws && cd /tmp/install-tws && curl -fsSL -o tws-install.sh \"$url\" && chmod +x tws-install.sh && ./tws-install.sh'" || return 1
     #add_to_dl_log  tws "$ver"
 }
 
@@ -9102,6 +9124,7 @@ post_install_progs_setup() {
     is_native && setup_smartd
     is_secure_boot && setup_mok  # otherwise e.g. dkms dirs won't be there
     is_pkg_installed mpv && setup_mpv
+    is_pkg_installed glances && sudo systemctl mask --now glances.service  # do not start the glances server
 }
 
 
