@@ -872,7 +872,7 @@ setup_apparmor() {
         local aa_notif_desktop='/etc/xdg/autostart/aa-notify.desktop'
 
         if is_f -nm 'is apparmor-notify pkg installed?' "$aa_notif_desktop"; then
-            local cmd='Exec=sudo aa-notify -p -f /var/log/audit/audit.log'
+            local cmd='Exec=sudo aa-notify --poll -f /var/log/audit/audit.log --merge-notifictions --since-days 1 --wait 5'
             if ! grep -Fxq "$cmd" "$aa_notif_desktop"; then
                 exe "sudo sed -i --follow-symlinks 's/^Exec=/#Exec=/g' $aa_notif_desktop"  # comment original one out
                 exe "echo $cmd | sudo tee -a $aa_notif_desktop > /dev/null"
