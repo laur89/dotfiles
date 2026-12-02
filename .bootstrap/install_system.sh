@@ -590,15 +590,12 @@ setup_systemd() {
     readonly global_sysd_target='/etc/systemd/system'  # from https://wiki.debian.org/systemd#Creating_or_altering_services
     readonly usr_sysd_target="$HOME/.config/systemd/user"
     global_sysd_src=(
-        "$COMMON_PRIVATE_DOTFILES/backups/systemd/global"
-        "$PRIVATE__DOTFILES/backups/systemd/global"
+        "$CZ_DOTFILES/sym_src/systemd/global"
     )
     usr_sysd_src=(
-        "$COMMON_PRIVATE_DOTFILES/backups/systemd/user"
-        "$PRIVATE__DOTFILES/backups/systemd/user"
+        "$CZ_DOTFILES/sym_src/systemd/user"
     )
 
-    [[ -n "$PLATFORM" ]] && global_sysd_src+=("$PLATFORM_DOTFILES/systemd/global") && usr_sysd_src+=("$PLATFORM_DOTFILES/systemd/user")
     if is_laptop; then
         for dir in "${global_sysd_src[@]}"; do
             global_sysd_src+=("$dir/laptop")
@@ -607,7 +604,7 @@ setup_systemd() {
             usr_sysd_src+=("$dir/laptop")
         done
     fi
-    if is_native; then  # note this comes _after_ laptop
+    if is_native; then  # note this comes _after_ laptop (because we can have /laptop/native, IIRC)
         for dir in "${global_sysd_src[@]}"; do
             global_sysd_src+=("$dir/native")
         done
@@ -4628,6 +4625,12 @@ install_jdtls() {  # https://github.com/eclipse-jdtls/eclipse.jdt.ls#installatio
 #     multiple clients is only appropriate if all clients will be working on the same project.
 #   - they have paid jetbrains plugin that supposedly offers way better perf: https://oraios.github.io/serena/02-usage/025_jetbrains_plugin.html
 #   - see claude-specific setup @ https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
+#
+# Test installation:
+#   - $ bb -DM -j '{"include":["base-simple"],"mounts":{"{xdg_data}/claude":"ro-bind:{xdg_data}/bubblebox/common/claude/data","{xdg_state}/claude":"ro-bind:{xdg_data}/bubblebox/common/claude/state","~/.local/bin":"overlay-auto-tmp"}}' zsh
+#   - $ uv python install 3.13
+#   - $ uv tool install -p 3.13 --upgrade --no-config --exclude-newer P7D "serena-agent>=2"
+#   - $ serena setup claude-code
 install_agentic_lsp() {
     # NOTE: serena requires specific runtime to be avail; install it:
     exe 'bb -DM -i py-tools-sandbox -- uv python install 3.13'
@@ -4645,6 +4648,8 @@ install_agentic_lsp() {
 
 
 # https://github.com/colbymchenry/codegraph#user-content-3-initialize-projects
+#
+# manual setup: https://colbymchenry.github.io/codegraph/reference/integrations/#manual-setup
 #
 # few major setup bits:
 # - claude.md (or in our case system prompt) instructions, we manage via cz
@@ -4750,7 +4755,7 @@ EOF
         jq -reM '""' <<< "$json" 2>/dev/null || { err "[$name] mcp definition not a valid json: [$json]"; return 1; }
         [[ -s "$conf" ]] || echo '{"mcpServers":{}}' > "$conf" || err "[$conf] init err"
         jq --arg name "$name" --argjson server "$json" \
-           '.mcpServers[$name] = $server' "$conf" >| "$tmpfile" || err '.claude jq err'
+           '.mcpServers[$name] = $server' "$conf" >| "$tmpfile" || err ".claude jq err $?"
         is_same_json "$tmpfile" "$conf" || exe "mv -- '$tmpfile' '$conf'"
     }
 
@@ -4759,7 +4764,7 @@ EOF
         for conf; do
             _add_mcp_server fff        "$conf" '{"type":"stdio","command":"fff-mcp","args":[]}'
             _add_mcp_server serena     "$conf" '{"type":"stdio","command":"mise","args":["exec","--","serena","start-mcp-server","--context=claude-code","--project-from-cwd"]}'  # see https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
-            _add_mcp_server codegraph  "$conf" '{"type":"stdio","command":"codegraph","args":["serve","--mcp"]}'
+            _add_mcp_server codegraph  "$conf" '{"type":"stdio","command":"codegraph","args":["serve","--mcp","--no-telemetry"],"alwaysLoad":true}'  # https://colbymchenry.github.io/codegraph/reference/integrations/#manual-setup
             _add_mcp_server graymatter "$conf" '{"type":"stdio","command":"graymatter","args":["mcp","serve","--no-create"]}'  # from https://github.com/angelnicolasc/graymatter#global-install-all-projects
         done
     }
@@ -4777,7 +4782,7 @@ EOF
 
 # ~~A coding agent for open models like Kimi K3~~  execute commands on PC - i.e. natural language interface for computers
 #
-# TODO: looks like this project has gone some heavy rework. sounds like it's
+# TODO: looks like this project has gone through some heavy rework. sounds like it's
 #       claude/opencode alternative, but supposed to work _with_ them?
 #
 # https://github.com/openinterpreter/openinterpreter
