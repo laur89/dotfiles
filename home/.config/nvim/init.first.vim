@@ -194,6 +194,15 @@ endif
     " autosave file if window loses focus:
     "au FocusLost * :wa
 
+    " alternative autosave from readme @ https://github.com/thaerkh/vim-workspace :
+    "au BufLeave,CursorHold,FocusLost * if(getbufinfo('%')[0].changed) | do BufWritePre | sil! up | do BufWritePost | endif
+    " note I can't figure why the above one invokes BufWrite{Pre,Post}, as imho it ends up
+    " triggering 'em twice; following should be better:
+    "augroup autosave
+    "    autocmd!
+    "    autocmd BufLeave,CursorHold,FocusLost * silent! update
+    "augroup END
+
     " auto-reload vimrc on save:
     autocmd! BufWritePost ~/.config/nvim/init.* nested source ~/.config/nvim/init.vim
 
@@ -308,7 +317,7 @@ endif
         " Disable annoying ex mode (Q) (note we do have a new mapping for Q below)
         "map Q <nop>
 
-        " This is totally awesome - remap jj to escape in insert mode.
+        " remap jj to escape in insert mode:
         inoremap jj <Esc>
 
         " map Backspace to C+6 (ie switch to previous buffer):
@@ -460,7 +469,7 @@ endif
     endif
 
     """ Functions or fancy binds {{{
-        """ Toggle syntax highlighting {{{
+        """ Toggle syntax highlighting {{{  " TODO: any point for this feature?
             function! ToggleSyntaxHighlighthing()
                 if exists("g:syntax_on")
                     syntax off
@@ -470,8 +479,7 @@ endif
                 endif
             endfunction
 
-            " TODO: any point for this feature?
-            nnoremap <leader>s :call ToggleSyntaxHighlighthing()<CR>
+            "nnoremap <leader>s :call ToggleSyntaxHighlighthing()<CR>
         """ }}}
 
         """ Highlight characters past 80, toggle with <leader>h
@@ -575,6 +583,12 @@ endif
 
     """ }}}
 """ }}}
+
+""" {{{ " autosession
+        " create & restore Session.vim automatically if nvim is started w/o file args (from https://github.com/thaerkh/vim-workspace)
+au VimEnter * nested if (len(v:argv) == 1) | silent! source Session.vim | endif
+au VimLeave * if (len(v:argv) == 1) | mksession! | endif
+" }}}
 
 set notermguicolors  " without this nvim background doesn't change in tmux depending whether it's in active pane or not
 "if exists("$TMUX")

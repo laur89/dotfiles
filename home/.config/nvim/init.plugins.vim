@@ -83,11 +83,11 @@ Plug 'airblade/vim-rooter'
 Plug 'preservim/tagbar'
 
 " Ctags generator/highlighter
-" see also https://github.com/jha-naman/treetags to generate tags using treetags
+" see also https://github.com/jha-naman/treetags to generate tags using treetags; note it integrates w/ gutentags, not replace it
 Plug 'ludovicchabant/vim-gutentags'  " last commit in '23
 
 "Plug 'xolox/vim-misc'  " remove once we no longer use any of xolox' plugins that use vim-misc as dependency
-"Plug 'xolox/vim-session'  " TODO: replace with tpope/vim-obsession?
+"Plug 'xolox/vim-session'  " TODO: replace with tpope/vim-obsession?; see also https://github.com/thaerkh/vim-workspace
 "Plug 'xolox/vim-notes'  " alternative: http://orgmode.org/
 "Plug 'fmoralesc/vim-pad', { 'branch': 'devel' }   " alt to vim-notes
 "Plug 'vim-pandoc/vim-pandoc'  " this and pandoc-syntax for vim-pad
@@ -102,10 +102,12 @@ Plug 'jceb/vim-orgmode'  " text outlining (to use with note-taking plugins?); se
 "Plug 'jlanzarotta/bufexplorer'
 
 " File browser
+" also note: in '26 netrw got replaced by new dir viewer: https://github.com/neovim/neovim/issues/32280
 " TODO: alternatives:
 " - https://github.com/nvim-neo-tree/neo-tree.nvim
 " - https://github.com/nvim-tree/nvim-tree.lua  <-- !!!
 " - https://github.com/lambdalisue/vim-fern
+" - https://github.com/stevearc/oil.nvim
 Plug 'preservim/nerdtree', { 'on': ['NERDTreeToggle', 'NERDTreeFind'] }
 
 " Visualise the undo tree
@@ -233,10 +235,10 @@ Plug 'tpope/vim-endwise'
 Plug 'tpope/vim-eunuch'
 
 " async jobs
-Plug 'tpope/vim-dispatch' " alt: skywind3000/asyncrun.vim
+Plug 'tpope/vim-dispatch'  " alt: skywind3000/asyncrun.vim
 
 " sessions
-Plug 'tpope/vim-obsession'
+Plug 'tpope/vim-obsession'  " https://github.com/tpope/vim-obsession
 
 " project specific vimrc:   # TODO: works with nvim?
 Plug 'LucHermitte/lh-vim-lib' " dependency for local_vimrc
@@ -276,6 +278,7 @@ Plug 'farmergreg/vim-lastplace'
 " TODO: consider repacing our own Rg command w/ something like telescope plugin!
 "       another alternative to fzf & telescope: https://github.com/liuchengxu/vim-clap (rust)
 "       looks like clap&telescope have some overlap: https://github.com/nvim-telescope/telescope.nvim/issues/121
+" TODO: nope, instead of rg/telescope, do https://github.com/dmtrKovalenko/fff#installation !
 Plug 'junegunn/fzf', { 'do': { -> fzf#install() } }
 Plug 'junegunn/fzf.vim'
 
