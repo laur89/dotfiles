@@ -1,3 +1,0 @@
-[CONF]
-output_blacklist = eDP
-win_class_blacklist = KeePassXC,copyq
