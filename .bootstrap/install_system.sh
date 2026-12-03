@@ -417,12 +417,7 @@ setup_gtk() {
 # TODO: set up msmtprc for system (/etc/msmtprc ?) so sendmail works; don't forget to add aliases,
 # eg 'smart_mail_alias' if we added smartd.conf DEVICESCAN option [-m smart_mail_alias]; refer to arch wiki for more info
 setup_mail() {
-    local mail_root lieer_accounts acc
-
-    # note we store mail in our nocow subvolume as some syncing tools perform
-    # crazy amount of writes, see https://github.com/gauteh/lieer/issues/309
-    # note this is also referenced in muttrc!
-    mail_root="$BASE_DATA_DIR/nocow/mail"
+    local lieer_accounts acc
 
     # note this represents the dir under $mail_root, notmuch profile, and kpcx entry
     lieer_accounts=(
@@ -440,7 +435,7 @@ setup_mail() {
     select_items -h 'choose accounts to initialize' "${lieer_accounts[@]}" || return
 
     for acc in "${__SELECTED_ITEMS[@]}"; do
-        _setup_lieer_account "$acc" "$mail_root"
+        _setup_lieer_account "$acc"
     done
 }
 
@@ -449,18 +444,17 @@ setup_mail() {
 # TODO: quite sure we can't continue with our recovered credentials and have
 #       to re-auth, see https://github.com/gauteh/lieer/issues/298
 _setup_lieer_account() {
-    local acc acc_root nm_conf i
+    local acc="$1" acc_root nm_conf i
 
-    acc="$1"
-    acc_root="$2/$acc"
+    # note we store mail in our nocow subvolume as some syncing tools perform
+    # crazy amount of writes, see https://github.com/gauteh/lieer/issues/309
+    # note this is also referenced in muttrc!
+    acc_root="$BASE_DATA_DIR/nocow/mail/$acc"
 
     nm_conf="$HOME/.config/notmuch/$acc/config"
 
     is_f -nm "cannot setup account for [$acc]" "$nm_conf" || return 1
-    if [[ -d "$acc_root/.notmuch" ]]; then
-        report "[$acc_root/.notmuch/] exists, assuming mailbox set up"
-        return 0
-    fi
+    [[ -d "$acc_root/.notmuch" ]] && { report "[$acc_root/.notmuch/] exists, assuming mailbox set up"; return 0; }
 
     NOTMUCH_CONFIG="$nm_conf" notmuch new || { err "[notmuch new] failed w/ $?"; return 1; }  # note this will create necessary dir(s), including .notmuch
     exe "mkdir -p $acc_root/mail/{new,tmp,cur}"  # without this `gmi set -C $acc_root` complains "local repository not initialized: could not find mail dir structure"
@@ -473,29 +467,23 @@ _setup_lieer_account() {
     done
 
     #NOTMUCH_CONFIG="$nm_conf" gmi init -C "$acc_root" || { err "[gmi init] failed w/ $?"; return 1; }
-    #NOTMUCH_CONFIG="$nm_conf" gmi init -C $acc_root -c /path/to/our-lieer-client.secret.json  our.user@gmail.com || { err "[gmi init] failed w/ $?"; return 1; }
+    #NOTMUCH_CONFIG="$nm_conf" gmi init -C $acc_root -c /path/to/our-lieer-google-oauth.secret.json  our.user@gmail.com || { err "[gmi init] failed w/ $?"; return 1; }
     #   - this is not needed/will fail if .gmailieer.json already exists (which it should)
+
+    # to (re)-auth or oauth client (optionally append -f flag to force):
+    #NOTMUCH_CONFIG="$nm_conf" gmi auth -C "$acc_root" -c <(keepassxc-cli attachment-export --stdout -q -- "$KPXC_DB" "$acc" 'google-oauth-credentials.json' <<< "$KPXC_PASS")
 
     NOTMUCH_CONFIG="$nm_conf" gmi pull -C "$acc_root" || { err "[gmi pull -C $acc_root] failed w/ $?"; return 1; }
     #   - performs the initial pull; after that [sync] command should be preferred
     NOTMUCH_CONFIG="$nm_conf" notmuch new || { err "[notmuch new] failed w/ $?"; return 1; }  # note this will create necessary dir(s), including .notmuch
     exe "sudo systemctl enable --no-warn 'checkmail@${acc}:gmailieer.timer'"  # note account:mbox_type is tied to checkmail service logic!
-
-    #   one gmi init example (note ~/mail/.notmuch dir needs to exist for gmi not to complain):
-    # NOTMUCH_CONFIG="$nm_conf"  notmuch new  # note this will create necessary dir(s), including .notmuch
-    # mkdir -p /data/nocow/mail/personal-gmailieer/mail/{new,tmp,cur}
-    #   - without this `gmi set -C /data/nocow/mail/personal-gmailieer` complains "local repository not initialized: could not find mail dir structure"
-    # NOTMUCH_CONFIG="$nm_conf" gmi init -C ~/mail -c /path/to/our-lieer-client.secret.json  our.user@gmail.com
-    #   - this is not needed/will fail if .gmailieer.json already exists
-    # NOTMUCH_CONFIG="$nm_conf" gmi pull -C ~/mail
-    #   - performs the initial pull; after that [sync] command should be preferred
 }
 
 
 # TODO: how does it compare to monit that debian appears to mention? https://www.debian.org/releases/trixie/release-notes/upgrading.en.html#stop-monitoring-systems
 #       nope, monit is general process moniror, see https://mmonit.com/
 setup_needrestart() {
-    local src_dirs target_confdir file dir tmpfile filename
+    local target_confdir src_dirs file dir tmpfile filename
 
     readonly target_confdir='/etc/needrestart/conf.d'
     src_dirs=(
@@ -633,7 +621,7 @@ setup_systemd() {
     }
 
     # remove existing unit links, and re-enable this unit (or its instances, if
-    # templated unit)
+    # processing a templated unit)
     __clean_links_and_enable() {
         local user sudo unit dir links instances
         [[ "$1" == --user ]] && { readonly user='--user'; shift; } || sudo=sudo
@@ -657,8 +645,8 @@ setup_systemd() {
 
         # Delete all links:
         (( ${#links[@]} )) && $sudo rm -- "${links[@]}"
-        # Re-enable units (including template instances!):
-        # note do not use the '--now' flag with systemctl enable, as some units
+        # Re-enable unit (including template instance(s)!):
+        # note do not use the '--now' flag with `systemctl enable`, as some units
         # might be listening on something like sleep.target or battery.target - those shouldn't be started like that!
         if (( ${#instances[@]} )); then
             exe "${sudo:+sudo }systemctl ${user:+--user }enable --no-reload --no-warn -- ${instances[*]}" || err "enabling ${user:+user}${sudo:+global} systemd unit [$unit] failed w/ [$?]"
@@ -691,7 +679,7 @@ setup_systemd() {
             # valid systemd units listed @ https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
             # as of '25 they are (ctrl+f following line in above page): ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice", or ".scope".
             # note .device & .scope should not be allowed
-            if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then  # note we require certain suffixes
+            if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then
                 __var_expand_move $sudo "$node" "$tdir/$unit" || continue
                 __clean_links_and_enable $user "$unit" "$tdir"
             elif [[ "$node" == *.d ]] && is_d -nq "$node"; then
@@ -1613,8 +1601,8 @@ install_deps() {
     # TODO: find alternative. note we have some scripts currently depending on it
     # notify-send with additional features  # https://github.com/M3TIOR/notify-send.sh
     # note it depends on libglib2.0-bin (should be already installed):   install_block libglib2.0-bin
-    clone_or_pull_repo  M3TIOR/notify-send.sh "$BASE_PROGS_DIR"
-    create_link "${BASE_PROGS_DIR}/notify-send.sh/src/notify-send.sh" "$HOME/bin/"
+    #clone_or_pull_repo  M3TIOR/notify-send.sh "$BASE_PROGS_DIR"
+    #create_link "${BASE_PROGS_DIR}/notify-send.sh/src/notify-send.sh" "$HOME/bin/"
 
 
     # forgit - fzf-fueled git tool:  # https://github.com/wfxr/forgit
@@ -1978,7 +1966,7 @@ setup_ssh() {
     report "!!! loading SSH key(s)..."
     command install -Tm500 <(echo -e "#!/usr/bin/env bash\nkeepassxc-cli show -q --attributes password -- '$KPXC_DB' 'master-ssh-key' <<< \"\$KPXC_PASS\"") /tmp/.kps
     # TODO: keep an eye on keepassxc-cli, at one point it'll likely gain ssh-agent support.
-    # note we run in subshell just so the export is not global:
+    # NOTE: we run in a subshell just so the export is not global:
     ( export KPXC_PASS; keepassxc-cli attachment-export --stdout -q -- "$KPXC_DB" \
             'master-ssh-key' priv_key <<< "$KPXC_PASS" | SSH_ASKPASS_REQUIRE=force SSH_ASKPASS=/tmp/.kps  ssh-add - ) \
             || { err "pulling SSH key from pass db failed w/ $?; skipping ssh keys import"; return 1; }
@@ -2006,8 +1994,8 @@ setup_ssh() {
 }
 
 
-import_chezmoi_key() {  # other random keys to import
-    local t="$HOME/.config/chezmoi/.key.txt"  # referenced by chezmoi config
+import_chezmoi_key() {
+    local t="$HOME/.config/chezmoi/.key.txt"  # referenced by chezmoi config ~/.config/chezmoi/chezmoi.toml
 
     define_secret || return 1
     report 'loading chezmoi key...'
@@ -6041,10 +6029,10 @@ fp_install() {  # flatpak install
 
 
 install_i3_conf() {
-    local conf="$HOME/.config/i3/config"  # conf file _to be_ generated;
+    local target="$HOME/.config/i3/config"  # conf file _to be_ generated;
 
     py_install update-conf.py || { err "update-conf.py install failed"; return 1; }
-    update-conf.py -f "$conf" || { err "i3 config install failed w/ $?"; return 1; }
+    update-conf.py -f "$target" || { err "i3 config install failed w/ $?"; return 1; }
 }
 
 
@@ -8992,7 +8980,8 @@ configure_updatedb() {
         fi
     }
 
-    values=(/mnt /run/media /media /var/cache /data/seafile-data "$HOME/.cache" "$BASE_DATA_DIR/nocow/container-storage")  # paths to be added to PRUNEPATHS definition
+    #values=(/mnt /run/media /media /var/cache /data/seafile-data "$HOME/.cache" "$BASE_DATA_DIR/nocow/container-storage" "$BASE_DATA_DIR/nocow/dev-container-storage" "$BASE_DATA_DIR/nocow/mail")
+    values=(/mnt /run/media /media /var/cache /data/seafile-data "$HOME/.cache" "$BASE_DATA_DIR/nocow")  # paths to be added to PRUNEPATHS definition
     is_btrfs && values+=(/home/.snapshots /.snapshots)  # */.snapshots are snapper/btrfs locations
     _update_key PRUNEPATHS
 
