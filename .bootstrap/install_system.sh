@@ -9177,7 +9177,7 @@ setup_earlyoom() {
     is_f -nm 'cannot configure earlyoom systemd service' "$file" || return 1
     # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
     sudo -C64 install -DCTm644 <(cat <<EOF
-# require the user manager, so its notification bus proxy (dbus-notify-proxy.service)
+# require the user manager, so its notification bus proxy (dbus-proxy@notify.service)
 # is available at launch to bind to; requires user linger to be enabled!
 [Unit]
 Wants=user@$EUID.service
