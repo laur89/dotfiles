@@ -869,17 +869,15 @@ setup_apparmor() {
         exe "sudo ln -s '$profile' /etc/apparmor.d/disable/" && exe "sudo apparmor_parser -R '$profile'"
     fi
 
-    # per https://wiki.debian.org/AppArmor/HowToUse :
-    # > if auditd is installed, then aa-notify desktop should be modified to use auditd log:
+    # our aa-notify.service user unit reads auditd's log as an adm group member, w/o the sudo that
+    # https://wiki.debian.org/AppArmor/HowToUse suggests. Debian's auditd already defaults to
+    # 'log_group = adm' (and sets the log dir/file perms accordingly); this just enforces it:
     if is_pkg_installed 'auditd'; then
-        local aa_notif_desktop='/etc/xdg/autostart/aa-notify.desktop'
+        local auditd_conf='/etc/audit/auditd.conf'
 
-        if is_f -nm 'is apparmor-notify pkg installed?' "$aa_notif_desktop"; then
-            local cmd='Exec=sudo aa-notify --poll -f /var/log/audit/audit.log --merge-notifictions --since-days 1 --wait 5'
-            if ! grep -Fxq "$cmd" "$aa_notif_desktop"; then
-                exe "sudo sed -i --follow-symlinks 's/^Exec=/#Exec=/g' $aa_notif_desktop"  # comment original one out
-                exe "echo $cmd | sudo tee -a $aa_notif_desktop > /dev/null"
-            fi
+        if is_f -m 'cannot set auditd log_group' "$auditd_conf" && ! sudo grep -Eq '^log_group\s*=\s*adm$' "$auditd_conf"; then
+            exe "sudo sed -i --follow-symlinks -E 's/^(log_group\s*=).*/\1 adm/' '$auditd_conf'" \
+                && exe 'sudo service auditd restart'  # auditd refuses systemctl restart (RefuseManualStop=yes)
         fi
     fi
 }
