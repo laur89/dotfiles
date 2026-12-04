@@ -660,7 +660,8 @@ setup_systemd() {
 
         is_f -n "$inf" || return 1
         # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
-        $sudo ${sudo:+-C64} install -CTm644 <(sed --follow-symlinks "s/{USER_PLACEHOLDER}/$USER/g" "$inf") \
+        # note $EUID is our regular user's, as this script refuses to run as root:
+        $sudo ${sudo:+-C64} install -CTm644 <(sed --follow-symlinks -e "s/{USER_PLACEHOLDER}/$USER/g" -e "s/{UID_PLACEHOLDER}/$EUID/g" "$inf") \
             "$outf" || { err "${sudo:+sudo-}installing [$inf] to [$outf] failed w/ $?"; return 1; }
         return 0
     }
