@@ -9178,7 +9178,9 @@ setup_earlyoom() {
     # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
     sudo -C64 install -DCTm644 <(cat <<EOF
 # require the user manager, so its notification bus proxy (dbus-proxy@notify.service)
-# is available at launch to bind to; requires user linger to be enabled!
+# is available at launch to bind to; requires user linger to be enabled! Ordering after
+# user@ suffices: the user manager is only considered started once its bus proxies are up
+# (they're part of its dbus-proxies.target, which comes before basic.target):
 [Unit]
 Wants=user@$EUID.service
 After=user@$EUID.service
@@ -9200,7 +9202,7 @@ BindReadOnlyPaths=$BASE_DATA_DIR/scripts  $HOME/.config/shell
 # '-' prefix: if the proxy isn't running, earlyoom still starts, just w/o notifications:
 BindReadOnlyPaths=-/run/user/$EUID/dbus-proxy/notify:/run/user/$EUID
 EOF
-) "${file}.d/10-allow-access-to-scripts.conf" || err "installing earlyoom service drop-in config failed w/ $?"
+) "${file}.d/10-allow-access-to-scripts-and-bus.conf" || err "installing earlyoom service drop-in config failed w/ $?"
 }
 
 
