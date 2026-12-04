@@ -573,7 +573,7 @@ _var_expand_install() {
 # cmds:
 # - see failed services:  sudo systemctl --failed
 setup_systemd() {
-    local global_sysd_src usr_sysd_src global_sysd_target usr_sysd_target dir
+    local global_sysd_src usr_sysd_src global_sysd_target usr_sysd_target dir i
 
     readonly global_sysd_target='/etc/systemd/system'  # from https://wiki.debian.org/systemd#Creating_or_altering_services
     readonly usr_sysd_target="$HOME/.config/systemd/user"
@@ -715,6 +715,13 @@ setup_systemd() {
         __process --user "$dir" "$usr_sysd_target" || continue
     done
 
+    # enable our dbus proxy instances:
+    for i in notify signal copyq; do
+        i="dbus-proxy@${i}.service"
+        is_d -m 'cannot enable its systemd unit' "$HOME/.config/systemd/user/${i}.d" || continue
+        exe "systemctl --user enable --no-warn '$i'"
+    done
+
     # reload the rules in case existing rules changed:
     exe 'systemctl --user daemon-reload'  # --user flag manages the user services under ~/.config/systemd/user/
     exe 'sudo systemctl daemon-reload'
@@ -851,6 +858,16 @@ setup_xsecurelock() {
 setup_apparmor() {
     [[ "$(</sys/module/apparmor/parameters/enabled)" != Y ]] && err 'apparmor not enabled!'  # sanity
     add_to_group  adm  # adm used for system monitoring tasks; members can read log files etc
+
+    # disable the (complain-mode only, so protection-less) notify-send profile: it fails connect()
+    # to sockets bind-mounted into systemd service namespaces with EACCES ("Failed name lookup -
+    # disconnected path"), even in complain mode; this breaks notifications from our sandboxed services
+    # going through dbus-proxy@notify (e.g. earlyoom). Fixing it would need the attach_disconnected
+    # profile flag, which can't be set via local/ includes.
+    local profile='/etc/apparmor.d/notify-send'
+    if [[ -s "$profile" && ! -e "/etc/apparmor.d/disable/${profile##*/}" ]]; then
+        exe "sudo ln -s '$profile' /etc/apparmor.d/disable/" && exe "sudo apparmor_parser -R '$profile'"
+    fi
 
     # per https://wiki.debian.org/AppArmor/HowToUse :
     # > if auditd is installed, then aa-notify desktop should be modified to use auditd log:
@@ -5968,7 +5985,8 @@ py_install() {
     declare -a pkgs extra_deps
     while getopts 'g:e:' opt; do
         case "$opt" in
-            g) pkgs+=("git+ssh://git@github.com/${OPTARG}.git")
+            #g) pkgs+=("git+ssh://git@github.com/${OPTARG}.git")  # over ssh; might fail in our sandboxed installs
+            g) pkgs+=("git+https://github.com/${OPTARG}.git")  # over https, should work in bb sandboxes
                main_pkg="${OPTARG##*/}" ;;
             # for extra dependency injection, see https://stackoverflow.com/a/78884561/1803648
             e) readarray -t -d ',' extra_deps <<< "$OPTARG" ;;
