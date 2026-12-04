@@ -9177,15 +9177,15 @@ setup_earlyoom() {
     is_f -nm 'cannot configure earlyoom systemd service' "$file" || return 1
     # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
     sudo -C64 install -DCTm644 <(cat <<EOF
-# require user session to make sure dbus socket is available at launch to bind
-# to; requires user linger to be enabled!
+# require the user manager, so its notification bus proxy (dbus-notify-proxy.service)
+# is available at launch to bind to; requires user linger to be enabled!
 [Unit]
 Wants=user@$EUID.service
 After=user@$EUID.service
 [Service]
 RestartSec=5
-# note we run as our regular user & bind \$DBUS_SESSION_BUS_ADDRESS just so
-# the notification script is able to push notif over the dbus.
+# note we run as our regular user just so the notification script is able to push
+# notifs over the session bus.
 DynamicUser=false
 User=$USER
 # we need tmpfs so dirs under /home/$USER/... can be bound:
@@ -9193,11 +9193,12 @@ ProtectHome=tmpfs
 # allow access to our notifier script, as default service hardening hides it.
 # /data/scripts/shell contains e.g. our shell __utils that's imported by many scripts/services;
 # likewise, ~/.config/shell contains stuff (like env vars) referenced from /etc our scripts use
-BindReadOnlyPaths=$BASE_DATA_DIR/scripts  $HOME/.config/shell  /run/user/$EUID/bus
-# TODO: why are these 2 needed? they should be defined/sorted in ~/.config/shell/env_vars:
-# TODO2: or perhaps real issue of missing notif is [-/run/user/$EUID/bus] -- it doesn't exist when the service starts (as user hasn't logged in)? think that used to be the case.
-#Environment=XDG_RUNTIME_DIR=/run/user/$EUID
-#Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$EUID/bus
+BindReadOnlyPaths=$BASE_DATA_DIR/scripts  $HOME/.config/shell
+# mount the notification-only bus proxy's dir over our runtime dir, so the bus at
+# /run/user/$EUID/bus (picked up by ~/.config/shell/env_vars) is the filtered proxy, not the real
+# session bus; the proxy dir survives proxy restarts, unlike a bind of the socket itself.
+# '-' prefix: if the proxy isn't running, earlyoom still starts, just w/o notifications:
+BindReadOnlyPaths=-/run/user/$EUID/dbus-proxy/notify:/run/user/$EUID
 EOF
 ) "${file}.d/10-allow-access-to-scripts.conf" || err "installing earlyoom service drop-in config failed w/ $?"
 }
