@@ -1,2 +1,0 @@
-event=jack/videoout
-action=/data/scripts/system/video_plug_event.sh %e

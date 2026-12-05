@@ -1,2 +1,0 @@
-event=jack/headphone
-action=/data/scripts/system/headphone_plug_event.sh %e

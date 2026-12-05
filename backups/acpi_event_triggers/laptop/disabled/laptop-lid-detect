@@ -1,2 +1,0 @@
-event=button/lid
-action=/data/scripts/system/laptop_lid_event.sh %e
