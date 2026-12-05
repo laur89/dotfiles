@@ -578,10 +578,10 @@ setup_systemd() {
     readonly global_sysd_target='/etc/systemd/system'  # from https://wiki.debian.org/systemd#Creating_or_altering_services
     readonly usr_sysd_target="$HOME/.config/systemd/user"
     global_sysd_src=(
-        "$CZ_DOTFILES/sym_src/systemd/global"
+        "$CZ_DOTFILES/config_files/systemd/global"
     )
     usr_sysd_src=(
-        "$CZ_DOTFILES/sym_src/systemd/user"
+        "$CZ_DOTFILES/config_files/systemd/user"
     )
 
     if is_laptop; then
