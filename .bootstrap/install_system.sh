@@ -8,10 +8,7 @@
 # Debian testing(!) release netinstall installation.
 #
 # Note that this is very user-specific installation, which is largely based on the
-# configuration & scripts pulled via the homeshick repositories defined in this scipt.
-# If you're not familiar with homeshick, then some of the variables/concepts in this
-# script might not be straight-forward (eg 'castle' is essentially a git repo managed
-# by homeshick).
+# configuration & scripts pulled via the chezmoi repo defined in this script.
 #
 # see also:
 # - https://github.com/romkatv/dotfiles-public/blob/master/bin/setup-machine.sh
@@ -86,13 +83,7 @@ unset _IS_WIN _IS_VIRT _IS_VIRTUALBOX _IS_NATIVE DISPLAY_MANAGER_INSTALLED
 readonly BASE_DATA_DIR='/data'  # try to keep this value in sync with equivalent defined in $SHELL_ENVS;
 readonly BASE_PROGS_DIR='/progs'
 readonly BASE_BUILDS_DIR="$BASE_PROGS_DIR/custom_builds"  # hosts our built progs and/or their .deb packages;
-# !! note homeshick env vars are likely also defined/duplicated in our env_var files !!
-readonly BASE_HOMESICK_REPOS_LOC="$HOME/.homesick/repos"  # !! keep real location in $HOME! otherwise some apparmor whitelisting won't work (eg for msmtp)
-readonly COMMON_DOTFILES="$BASE_HOMESICK_REPOS_LOC/dotfiles"
-readonly COMMON_PRIVATE_DOTFILES="$BASE_HOMESICK_REPOS_LOC/private-common"
 readonly CZ_DOTFILES="$HOME/.local/share/chezmoi"
-PRIVATE__DOTFILES=''  # installation specific private castle location (eg for 'work' or 'personal')
-PLATFORM_DOTFILES=''  # platform-speific castle location for machine-specific configs; optional
 
 readonly SELF="${0##*/}"
 
@@ -109,11 +100,6 @@ declare -A COLORS=(
 )
 readonly NPMRC_BAK="/tmp/.npmrc.bak.$RANDOM"  # temp location where we _might_ move our npmrc to for the duration of this script;
 readonly GIT_OPTS=(--depth 1 -j8)
-
-# this configures our platform-specific dotfile repos:
-declare -A HOSTNAME_TO_PLATFORM=(
-    [p14s]="$BASE_HOMESICK_REPOS_LOC/p14s-dotfiles"
-)
 
 declare -a MANUAL_STEPS=(  # note this list is potentially modified later on
     'via bb: intelliJ toolbox to [/progs/jetbrains-toolbox]'
@@ -163,51 +149,11 @@ validate_and_init() {
     check_connection && CONNECTED=1 || CONNECTED=0
     [[ "$CONNECTED" -eq 0 && "$ALLOW_OFFLINE" -ne 1 ]] && fail "no internet connection. abort."
 
-    # need to define PRIVATE__DOTFILES here, as otherwise 'single-step' mode of this
-    # script might fail. be sure the repo names are in sync with the repos actually
-    # pulled in fetch_castles().
-    case "$PROFILE" in
-        work)
-            if [[ "$__ENV_VARS_LOADED_MARKER_VAR" == loaded ]] && ! __is_work; then
-                confirm "you selected [${COLORS[RED]}${COLORS[BOLD]}$PROFILE${COLORS[OFF]}] profile on non-work machine; sure you want to continue?" || exit
-            fi
-
-            PRIVATE__DOTFILES="$BASE_HOMESICK_REPOS_LOC/work_dotfiles" ;;
-        personal)
-            if [[ "$__ENV_VARS_LOADED_MARKER_VAR" == loaded ]] && __is_work; then
-                confirm "you selected [${COLORS[RED]}${COLORS[BOLD]}$PROFILE${COLORS[OFF]}] profile on work machine; sure you want to continue?" || exit
-            fi
-
-            PRIVATE__DOTFILES="$BASE_HOMESICK_REPOS_LOC/personal-dotfiles" ;;
-        *)
-            err "unsupported PROFILE [$PROFILE]"
-            print_usage
-            exit 1 ;;
-    esac
-
-    report "private castle defined as [$PRIVATE__DOTFILES]"
-
-    # derive our platform castle from hostname, if not explicitly provided:
-    if [[ -n "$PLATFORM" ]]; then  # provided via cmd opt
-        list_contains "$PLATFORM" "${!HOSTNAME_TO_PLATFORM[@]}" || fail "selected platform [$PLATFORM] is not known"
-    elif [[ -n "${HOSTNAME_TO_PLATFORM[$HOSTNAME]}" ]]; then
-        PLATFORM="$HOSTNAME"
-    fi
-
-    if [[ -n "$PLATFORM" ]]; then
-        PLATFORM_DOTFILES="${HOSTNAME_TO_PLATFORM[$PLATFORM]}"
-        #is_native || confirm "platform either selected or resolved on non-native setup -- continue?" || exit 1  # TODO: any reason for this check?
-        report "platform castle defined as [$PLATFORM_DOTFILES]"
-    else
-        ! is_native || confirm "no platform selected nor automatically resolved -- continue?" || exit 1
-        report "!!! no platform castle defined !!!"
-    fi
-
     # ask for the admin password upfront:
     sudo --validate || fail 'is user in sudoers file? is sudo installed? if not, then [su && apt-get install sudo]'
     #clear
 
-    # keep-alive: update existing `sudo` time stamp; search tags:  [keep sudo, keepsudo, sudo keep, sudokeep, stay sudo, staysudo, sudostay]
+    # keep-alive: update existing `sudo` timestamp; search tags:  [keep sudo, keepsudo, sudo keep, sudokeep, stay sudo, staysudo, sudostay]
     while true; do sudo -n true; sleep 30; kill -0 "$$" || exit; done 2>/dev/null &
 }
 
@@ -268,10 +214,10 @@ install_acpi_events() {
 
     readonly acpi_target='/etc/acpi/events'
     acpi_src=(
-        "$COMMON_DOTFILES/backups/acpi_event_triggers"
+        "$CZ_DOTFILES/config_files/acpi_event_triggers"
+        "$CZ_DOTFILES/config_files/by_platform/$PLATFORM/acpi_event_triggers"
     )
 
-    [[ -n "$PLATFORM" ]] && acpi_src+=("$PLATFORM_DOTFILES/acpi_event_triggers")
     if is_laptop; then
         for dir in "${acpi_src[@]}"; do
             acpi_src+=("$dir/laptop")
@@ -299,11 +245,9 @@ setup_udev() {
 
     readonly udev_target='/etc/udev/rules.d'
     udev_src=(
-        "$COMMON_PRIVATE_DOTFILES/backups/udev"
-        "$PRIVATE__DOTFILES/backups/udev"
+        "$CZ_DOTFILES/config_files/udev"
+        "$CZ_DOTFILES/config_files/by_platform/$PLATFORM/udev"
     )
-
-    [[ -n "$PLATFORM" ]] && udev_src+=("$PLATFORM_DOTFILES/udev")
 
     if is_laptop; then
         for dir in "${udev_src[@]}"; do
@@ -487,11 +431,9 @@ setup_needrestart() {
 
     readonly target_confdir='/etc/needrestart/conf.d'
     src_dirs=(
-        "$COMMON_PRIVATE_DOTFILES/backups/needrestart"
-        "$PRIVATE__DOTFILES/backups/needrestart"
+        "$CZ_DOTFILES/config_files/needrestart"
     )
 
-    #[[ -n "$PLATFORM" ]] && src_dirs+=("$PLATFORM_DOTFILES/systemd/global")
     if is_laptop; then
         for dir in "${src_dirs[@]}"; do
             src_dirs+=("$dir/laptop")
@@ -520,7 +462,7 @@ setup_logind() {
 
     readonly logind_conf='/etc/systemd/logind.conf'
     readonly logind_confd='/etc/systemd/logind.conf.d'
-    file="$COMMON_DOTFILES/backups/logind.conf"
+    file="$CZ_DOTFILES/config_files/logind.conf"
 
     is_f -m 'skipping configuring logind' "$logind_conf" "$file" || return 1
 
@@ -905,7 +847,7 @@ setup_bubblebox() {
 setup_hosts() {
     local file tmpfile current_hostline
 
-    readonly file="$PRIVATE__DOTFILES/backups/hosts-header.tmpl"
+    readonly file="$CZ_DOTFILES/config_files/hosts-header.tmpl"
     readonly tmpfile="$TMP_DIR/hosts.head-$RANDOM"
 
     _extract_current_hostname_line() {
@@ -931,7 +873,7 @@ setup_sudoers() {
     local sudoers_dest file tmpfile
 
     sudoers_dest='/etc/sudoers.d'
-    file="$COMMON_PRIVATE_DOTFILES/backups/00_sudoers_first"
+    file="$CZ_DOTFILES/config_files/00_sudoers_first"
     tmpfile="$TMP_DIR/sudoers-$RANDOM"
 
     is_d -m 'skipping sudoers file installation' "$sudoers_dest" || return 1
@@ -954,7 +896,7 @@ setup_apt_dpkg() {
     for file in \
             00-main.pref \
                 ; do
-        file="$COMMON_DOTFILES/backups/apt_conf/$file"
+        file="$CZ_DOTFILES/config_files/apt_conf/$file"
         is_f -nm "won't install it" "$file" || continue
         exe "sudo install -m644 -C '$file' '$apt_dir/preferences.d'" || { err "installing [$file] failed w/ $?"; return 1; }
     done
@@ -962,7 +904,7 @@ setup_apt_dpkg() {
     for file in \
             debian.sources \
                 ; do
-        file="$COMMON_DOTFILES/backups/apt_conf/$file"
+        file="$CZ_DOTFILES/config_files/apt_conf/$file"
         is_f -nm "won't install it" "$file" || continue
         exe "sudo install -m644 -C '$file' '$apt_dir/sources.list.d'" || { err "installing [$file] failed w/ $?"; return 1; }
     done
@@ -970,7 +912,7 @@ setup_apt_dpkg() {
     for file in \
             02periodic \
                 ; do
-        file="$COMMON_DOTFILES/backups/apt_conf/$file"
+        file="$CZ_DOTFILES/config_files/apt_conf/$file"
         is_f -nm "won't install it" "$file" || continue
         exe "sudo install -m644 -C '$file' '$apt_dir/apt.conf.d'" || { err "installing [$file] failed w/ $?"; return 1; }
     done
@@ -979,7 +921,7 @@ setup_apt_dpkg() {
     for file in \
             dpkg-excludes \
                 ; do
-        file="$COMMON_DOTFILES/backups/apt_conf/$file"
+        file="$CZ_DOTFILES/config_files/apt_conf/$file"
         is_f -nm "won't install it" "$file" || continue
         exe "sudo install -m644 -C '$file' '/etc/dpkg/dpkg.cfg.d'" || { err "installing [$file] failed w/ $?"; return 1; }
     done
@@ -1000,7 +942,7 @@ setup_crontab() {
 
     readonly cron_dir='/etc/cron.d'  # where crontab will be installed at
     readonly tmpfile="$TMP_DIR/.crontab-$RANDOM"
-    readonly file="$PRIVATE__DOTFILES/backups/crontab"
+    readonly file="$CZ_DOTFILES/config_files/crontab"
     readonly weekly_crondir='/etc/cron.weekly'
 
     is_d -m 'skipping crontab installation' "$cron_dir" || return 1
@@ -1219,7 +1161,7 @@ _install_nfs_client_laptop() {
     local autofs_d root_confd filename i changed target
 
     readonly autofs_d='/etc/auto.master.d'
-    readonly root_confd="$COMMON_PRIVATE_DOTFILES/backups/autofs"
+    readonly root_confd="$CZ_DOTFILES/config_files/autofs"
 
     install_block 'autofs' || { err "unable to install autofs. aborting NFS client install/config."; return 1; }
 
@@ -1276,8 +1218,8 @@ install_ssh_server() {
     local sshd_confdir config banner
 
     readonly sshd_confdir='/etc/ssh'
-    readonly config="$COMMON_PRIVATE_DOTFILES/backups/sshd_config"
-    readonly banner="$COMMON_PRIVATE_DOTFILES/backups/ssh_banner"
+    readonly config="$CZ_DOTFILES/config_files/sshd_config"
+    readonly banner="$CZ_DOTFILES/config_files/ssh_banner"
 
     confirm "wish to install & configure SSH server?" || return 1
     is_laptop && ! confirm "you're on laptop; sure you wish to install SSH server?" && return 1
@@ -1831,11 +1773,6 @@ setup_dirs() {
 }
 
 
-install_homesick() {
-    clone_or_pull_repo "andsens/homeshick" "$BASE_HOMESICK_REPOS_LOC" || return 1
-}
-
-
 # https://github.com/twpayne/chezmoi
 #
 # also avail in apt, at least @ unstable
@@ -1852,124 +1789,6 @@ install_chezmoi() {
     # install 3rd party extensions; cz project lists them @ https://www.chezmoi.io/links/related-software/ {{{
     install_bin_from_git -N chezmoi_modify_manager VorpalBlade/chezmoi_modify_manager 'x86_64-unknown-linux-gnu.tar.gz'  # https://github.com/VorpalBlade/chezmoi_modify_manager
     # }}} /3rd-party
-}
-
-
-# homeshick specifics
-#
-# pass   -H   flag to set up path to our githooks
-clone_or_link_castle() {
-    local repo castle hub homesick_exe opt OPTIND set_hooks batch force_ssh
-
-    while getopts 'HS' opt; do
-        case "$opt" in
-            H) set_hooks=1 ;;
-            S) force_ssh=1 ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
-        esac
-    done
-    shift "$((OPTIND-1))"
-
-    readonly repo="$1"  # user/repo
-    readonly hub="${2:-github.com}"  # domain of the git repo, ie github.com/bitbucket.org...
-
-    castle="$(basename -- "$repo")"
-    readonly homesick_exe="$BASE_HOMESICK_REPOS_LOC/homeshick/bin/homeshick"
-
-    [[ -z "$repo" || -z "$castle" || -z "$hub" ]] && { err "either repo or castle name were missing"; sleep 2; return 1; }
-    [[ -x "$homesick_exe" ]] || { err "expected to see homesick script @ [$homesick_exe], but didn't. skipping cloning/linking castle [$castle]"; return 1; }
-    is_noninteractive && batch=' --batch'
-
-    if [[ -d "$BASE_HOMESICK_REPOS_LOC/$castle" ]]; then
-        if is_ssh_key_loaded; then
-            report "[$castle] already exists; pulling & linking"
-            retry 3 "${homesick_exe}$batch pull $castle" || { err "pulling castle [$castle] failed with $?"; return 1; }  # TODO: should we exit here?
-        else
-            report "[$castle] already exists; linking..."
-        fi
-
-        exe "${homesick_exe}$batch link $castle" || { err "linking castle [$castle] failed with $?"; return 1; }  # TODO: should we exit here?
-    else
-        report "cloning castle ${castle}..."
-        if is_ssh_key_loaded || [[ "$force_ssh" == 1 ]]; then
-            retry 3 "$homesick_exe clone git@${hub}:${repo}.git" || { err "cloning castle [$castle] failed with $?"; return 1; }
-        else
-            # note we clone via https, not ssh:
-            retry 3 "$homesick_exe clone https://${hub}/${repo}.git" || { err "cloning castle [$castle] failed with $?"; return 1; }
-
-            # change just cloned repo remote from https to ssh:
-            exe "git -C '$BASE_HOMESICK_REPOS_LOC/$castle' remote set-url origin git@${hub}:${repo}.git"
-        fi
-
-        # note this assumes $castle repo has a .githooks dir/symlink at its root that sets up the hooks;
-        # either by providing its own or pointing to dir that contains the actual hooks (likely private-common)!
-        if [[ "$set_hooks" == 1 ]]; then
-            exe 'git -C '$BASE_HOMESICK_REPOS_LOC/$castle' config core.hooksPath .githooks' || err "git hook installation failed!"
-        fi
-    fi
-}
-
-
-fetch_castles() {
-    local castle user hub
-
-    # common private:
-    clone_or_link_castle -H layr/private-common bitbucket.org || { err "failed pulling private dotfiles; it's required!"; return 1; }
-    if [[ "$MODE" -eq 1 ]]; then
-        if ! [[ -s "$HOME/.ssh/config" ]]; then
-            exe "cp -- $COMMON_PRIVATE_DOTFILES/home/.ssh/ssh_common_client_config $HOME/.ssh/config" || { err "ssh initial config copy failed w/ $?"; return 1; }
-            _sanitize_ssh
-        fi
-    fi
-
-    # common public castles:
-    clone_or_link_castle -H laur89/dotfiles || { err "failed pulling public dotfiles; it's required!"; return 1; }
-
-    # !! if you change private repos, make sure you update PRIVATE__DOTFILES definitions @ validate_and_init()!
-    case "$PROFILE" in
-        work)
-            export GIT_SSL_NO_VERIFY=1
-            local host repo u
-            host=git.nonprod.williamhill.plc
-            repo="laliste/$(basename -- "$PRIVATE__DOTFILES")"
-            if clone_or_link_castle -H "$repo" "$host"; then
-                for u in "git@$host:${repo}.git"  "git@github.com:laur89/work-dots-mirror.git"; do
-                    if ! grep -iq "pushurl.*$u" "$PRIVATE__DOTFILES/.git/config"; then  # need if-check as 'set-url --add' is not idempotent; TODO: create ticket for git?
-                        exe "git -C '$PRIVATE__DOTFILES' remote set-url --add --push origin '$u'"
-                    fi
-                done
-            else
-                err "failed pulling work dotfiles; won't abort"
-            fi
-
-            unset GIT_SSL_NO_VERIFY
-            ;;
-        personal)
-            clone_or_link_castle -HS "layr/$(basename -- "$PRIVATE__DOTFILES")" bitbucket.org || err "failed pulling personal dotfiles; won't abort"
-            ;;
-        *) fail "unexpected \$PROFILE [$PROFILE]" ;;
-    esac
-
-    if [[ -n "$PLATFORM" ]]; then
-        clone_or_link_castle -HS "laur89/$(basename -- "$PLATFORM_DOTFILES")" || err "failed pulling platform-specific dotfiles for [$PLATFORM]; won't abort"
-    fi
-
-    #while true; do
-        #if confirm "$(report 'want to clone another castle?')"; then
-            #echo -e "enter git repo domain (eg [github.com], [bitbucket.org]):"
-            #read -r hub
-
-            #echo -e "enter username:"
-            #read -r user
-
-            #echo -e "enter castle name (repo name, eg [dotfiles]):"
-            #read -r castle
-
-            #exe "clone_or_link_castle "$user/$castle" $hub"
-        #else
-            #break
-        #fi
-    #done
 }
 
 
@@ -2075,24 +1894,6 @@ setup_gpg() {
     # restore trust db:
     rm -f -- "$GNUPGHOME/trustdb.gpg"
     gpg --import-ownertrust < <(keepassxc-cli attachment-export --stdout -q -- "$KPXC_KRING_DB" 'main-gpg' otrust.txt <<< "$keyring_pass") || err "importing gpg trust db failed w/ $?"
-}
-
-
-# note: as homesick (and some of its managed castles) are paramount for the whole
-# setup logic, then script should abort if this function returns non-0.
-setup_homesick() {
-    local https_castles
-
-    install_homesick || return 1
-    fetch_castles || return 1
-
-    # just in case check if any of the castles are still tracking https instead of ssh:
-    https_castles="$("$BASE_HOMESICK_REPOS_LOC/homeshick/bin/homeshick" list | grep -Ei '\bhttps://')"
-    if [[ -n "$https_castles" ]]; then
-        err "fyi, these homesick castles are for some reason still tracking https remotes:"
-        err "$https_castles"
-        err
-    fi
 }
 
 
@@ -2210,8 +2011,8 @@ setup_global_bash_settings() {
 }
 
 
-# setup system config files (the ones _not_ living under $HOME, ie not managed by homesick)
-# has to be invoked AFTER homeschick castles are cloned/pulled!
+# setup system config files (the ones _not_ living under $HOME, ie not linked by chezmoi)
+# has to be invoked AFTER chezmoi has been set up!
 #
 # note that this block overlaps logically a bit with post_install_progs_setup()
 # (not really tho, as p_i_p_s() requires specific progs to be installed beforehand)
@@ -2324,7 +2125,7 @@ setup_mok() {
     _instruct_dkms_to_use_keys() {  # TODO: refactor out into setup_dkms() ?
         local conf_dir f
         conf_dir='/etc/dkms/framework.conf.d'
-        f="$COMMON_PRIVATE_DOTFILES/backups/use_user_mok.conf"
+        f="$CZ_DOTFILES/config_files/use_user_mok.conf"
 
         is_d -m 'cannot setup DKMS to use our MOK keys' "$conf_dir" || return 1
         is_f -nm 'skipping DKMS config to use our MOK keys' "$f" || return 1
@@ -2383,9 +2184,9 @@ setup() {
         setup_ssh
         import_chezmoi_key
     fi
-    # note: set up chezmoi _before_ homeshick, as some stuff might depend on symlinks set up by the former
+    # TODO: need to bail out if very initial setup (and/or cz not set up yet)
+    #       and in noninteractive mode, as cz is a hard requirement:
     is_interactive && setup_chezmoi  # interactive as templates might prompt for data
-    setup_homesick || fail 'homesick setup failed; as homesick is necessary, script will exit'
     source_shell_conf  # so we get our env vars after dotfiles are pulled in
     is_interactive && [[ "$MODE" -eq 1 ]] && setup_gpg  # call after source_shell_conf()
 
@@ -4841,7 +4642,7 @@ install_display_manager() {
 
     # install our WM session definitions: {
     local x_sess_src x_sess_target i
-    x_sess_src="$COMMON_PRIVATE_DOTFILES/backups/display_manager/sessions/x11"
+    x_sess_src="$CZ_DOTFILES/config_files/display_manager/sessions/x11"
     x_sess_target='/usr/share/xsessions'
     if [[ -d "$x_sess_target" ]]; then
         is_d -nm "won't install any x11 sessions" "$x_sess_src"
@@ -4921,7 +4722,7 @@ install_ly_display_manager() {  # https://codeberg.org/fairyglade/ly
     exe popd
     # }}}
 
-    exe "sudo install -m644 -CT '$COMMON_PRIVATE_DOTFILES/backups/display_manager/ly.ini' /etc/ly/config.ini" || { err "installing ly conf failed w/ $?"; return 1; }
+    exe "sudo install -m644 -CT '$CZ_DOTFILES/config_files/display_manager/ly.ini' /etc/ly/config.ini" || { err "installing ly conf failed w/ $?"; return 1; }
     exe -c 0,1 "sudo systemctl disable lightdm.service display-manager.service lemurs.service" || return 1  # allowed to fail w/ 1 if service doesn't exist
     exe "sudo systemctl disable getty@tty2.service"
     exe "sudo systemctl enable ly@tty2.service"
@@ -5394,7 +5195,7 @@ install_uhk_agent() {
 setup_keyd() {
     local conf_src conf_target xcomp
 
-    conf_src="$COMMON_DOTFILES/backups/keyd.conf"
+    conf_src="$CZ_DOTFILES/config_files/keyd.conf"
     conf_target='/etc/keyd/default.conf'
     xcomp='/usr/share/keyd/keyd.compose'
 
@@ -5419,7 +5220,7 @@ setup_keyd() {
 install_kanata() {
     local conf_src target_d
 
-    conf_src="$COMMON_DOTFILES/backups/kanata.kbd"
+    conf_src="$CZ_DOTFILES/config_files/kanata.kbd"
     target_d='/etc/kanata'  # note this path is referenced in relevant systemd service file
 
     # note group & user are also referenced in relevant systemd & udev files
@@ -7837,7 +7638,6 @@ choose_single_task() {
     declare -a choices=(
         __choose_prog_to_build
         setup
-        setup_homesick
         setup_seafile
         setup_mail
         setup_apt_dpkg
@@ -8263,7 +8063,7 @@ setup_tcpdump() {
 setup_dnsmasq() {
     local dnsmasq_conf dnsmasq_conf_dir i
 
-    readonly dnsmasq_conf="$COMMON_DOTFILES/backups/dnsmasq.conf"
+    readonly dnsmasq_conf="$CZ_DOTFILES/config_files/dnsmasq.conf"
     readonly dnsmasq_conf_dir='/etc/dnsmasq.d'
 
     # update dnsmasq conf:
@@ -8343,7 +8143,7 @@ verify_nsswitch() {
 enable_network_manager() {
     local nm_conf nm_conf_dir
 
-    readonly nm_conf="$COMMON_DOTFILES/backups/networkmanager.conf"
+    readonly nm_conf="$CZ_DOTFILES/config_files/networkmanager.conf"
     readonly nm_conf_dir='/etc/NetworkManager/conf.d'
 
     # configure per-connection DNS:
@@ -8813,7 +8613,7 @@ setup_mopidy() {
     local mopidy_confdir file
 
     readonly mopidy_confdir='/etc/mopidy'
-    readonly file="$COMMON_PRIVATE_DOTFILES/backups/mopidy.conf"  # note filename needs to match that of original/destination
+    readonly file="$CZ_DOTFILES/config_files/mopidy.conf"  # note filename needs to match that of original/destination
 
     is_d -m 'is mopidy installed?' "$mopidy_confdir" || return 1
     is_f -m "won't install it" "$file" || return 1
@@ -9087,7 +8887,7 @@ setup_swappiness() {
 # note that this block overlaps logically a bit with setup_config_files() (though
 # that function should contain configuration that doesn't depend on some programs
 # being installed beforehand; also, should be mostly dependent on config files being
-# pulled with homesick);
+# pulled with chezmoi);
 post_install_progs_setup() {
 
     is_native && install_acpi_events   # has to be after install_progs(), so acpid is already insalled and events/ dir present;
@@ -9182,7 +8982,7 @@ install_nfs_server_or_client() {
 setup_earlyoom() {
     local conf file
     conf='/etc/default/earlyoom'
-    file="$COMMON_PRIVATE_DOTFILES/backups/earlyoom"
+    file="$CZ_DOTFILES/config_files/earlyoom"
 
     is_f -nm 'cannot configure earlyoom' "$conf" "$file" || return 1
     exe "sudo install -m644 -CT '$file' '$conf'" || { err "installing [$file] failed w/ $?"; return 1; }
@@ -10502,6 +10302,8 @@ cleanup() {
 #----------------------------
 export LC_ALL=C
 ORIG_OPTS=("$@")  # note our options must _not_ break on whitespace, given how ORIG_OPTS is referenced!
+PLATFORM="$HOSTNAME"  # default platform to hostname if not explicitly provided:
+
 while getopts 'NFSUQOP:L:T:h' OPT; do
     case "$OPT" in
         N) NON_INTERACTIVE=1 ;;
@@ -10522,6 +10324,8 @@ done
 shift "$((OPTIND-1))"
 [[ "$#" -eq 1 ]] || fail "exactly 1 arg (profile) required, got $#"
 
+# TODO: deprecate work/personal profile selection! if differentiation is needed,
+#       then define it from env vars or pre-configured hostnames
 readonly PROFILE="$1"   # work | personal
 
 validate_and_init
