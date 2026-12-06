@@ -7,10 +7,10 @@ install_work: bootstrap_work reload_shell
 install_personal: bootstrap_personal reload_shell
 
 bootstrap_work:
-	.bootstrap/install_system.sh work
+	./prov.sh work
 
 bootstrap_personal:
-	.bootstrap/install_system.sh personal
+	./prov.sh personal
 
 reload_shell:
 	cd && . ~/.bashrc

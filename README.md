@@ -11,7 +11,7 @@ WILL vary.
 
 ## Installation
 
-The installation script under .bootstrap provides setup logic intended to be run on
+The installation script `prov.sh` provides setup logic intended to be run on
 fresh Debian netinstall installation. It also offers a possibility to run one of the
 steps separately apart from the full installation mode.
 
@@ -59,10 +59,10 @@ steps separately apart from the full installation mode.
       this option would leave our domain as default `debian`
 
 1. follow the [manual partitioning](#manual-partitioning) from below
-1. wget https://github.com/laur89/dotfiles/raw/master/.bootstrap/install_system.sh
-    * or `wget https://github.com/laur89/dotfiles/raw/develop/.bootstrap/install_system.sh`
+1. wget https://github.com/laur89/dotfiles/raw/master/prov.sh
+    * or `wget https://github.com/laur89/dotfiles/raw/develop/prov.sh`
       for develop branch.
-1. `chmod +x install_system.sh`
+1. `chmod +x prov.sh`
 1. install sudo, if not already installed:
     * su
     * apt-get install sudo
@@ -71,9 +71,9 @@ steps separately apart from the full installation mode.
 1. sudo apt-get update
 1. insert our LUKS usb (for secrets)
 1. execute script:
-    * `./install_system.sh -F personal|work`
+    * `./prov.sh -F personal|work`
     * optionally pass `-N` option for non-interactive (ie standalone) mode,
-      e.g. `./install_system.sh -N personal`; don't do this for the first full
+      e.g. `./prov.sh -N personal`; don't do this for the first full
       install tho.
 
 ### Single task:
