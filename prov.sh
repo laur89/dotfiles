@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
 # shellcheck disable=SC2329
+# - SC2164: pushd/popd are our own silenced wrappers & only used in paths that return anyway; guard any plain cd!
+# - SC2043: single-item loops are intentional, as placeholders for adding more items
+# shellcheck disable=SC2164,SC2043
 #
 # base version taken from https://github.com/rastasheep/dotfiles/blob/master/script/bootstrap
 #
@@ -369,7 +372,7 @@ setup_mail() {
         'work-gmailieer'
     )
 
-    is_noninteractive && { report "not running $FUNCNAME() in non-interactive mode"; return 1; }
+    is_noninteractive && { report "not running ${FUNCNAME[0]}() in non-interactive mode"; return 1; }
 
     if ! is_pkg_installed lieer; then
         err "lieer pkg not installed"; return 1
@@ -485,7 +488,7 @@ _var_expand_install() {
             s) sudo=TRUE ;;
             D|T) install_opts+="$opt" ;;
             m) perms="$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -851,7 +854,8 @@ setup_hosts() {
     readonly tmpfile="$TMP_DIR/hosts.head-$RANDOM"
 
     _extract_current_hostname_line() {
-        local current="$(grep -E '^127\.0\.1\.1\s+' "$1")"
+        local current
+        current="$(grep -E '^127\.0\.1\.1\s+' "$1")"
         if ! is_single "$current"; then
             err "[$1] contained either more or less than 1 line(s) containing our hostname. check manually."
             return 1
@@ -977,7 +981,7 @@ backup_original_and_copy_file() {
     readonly file="$1"          # full path of the file to be copied
     readonly dest_dir="${2%/}"  # full path of the destination directory to copy to
 
-    readonly filename="$(basename -- "$file")"
+    filename="$(basename -- "$file")"; readonly filename
 
     $sudo test -d "$dest_dir" || { err "second arg [$dest_dir] was not a dir"; return 1; }
     [[ "$dest_dir" == *.d ]] && err "sure we want to be backing up in [$dest_dir]?"  # sanity
@@ -1409,7 +1413,7 @@ install_deps() {
         is_d -m "can't install vifm plugin(s)" "$plugins_dir" || return 1
 
         # https://github.com/vifm/vifm/tree/master/data/plugins/ueberzug
-        for plugin in 'ueberzug'; do
+        for plugin in ueberzug; do
             clone_repo_subdir  vifm/vifm "data/plugins/$plugin" "$plugins_dir"
         done
     }
@@ -2060,6 +2064,7 @@ source_shell_conf() {
 
     # source own functions and env vars:
     if [[ "$__ENV_VARS_LOADED_MARKER_VAR" != 'loaded' ]]; then
+        # shellcheck disable=SC2066,SC1090  # single-item loop intended; sourced files are user-specific
         for i in \
                 "$SHELL_ENVS" \
                     ; do  # note the sys-specific env_vars_overrides! also make sure env_vars are fist to be imported;
@@ -2068,6 +2073,7 @@ source_shell_conf() {
 
         if [[ -d "$HOME/.bash_env_vars_overrides" ]]; then
             for i in "$HOME/.bash_env_vars_overrides/"*; do
+                # shellcheck disable=SC1090
                 [[ ! -s "$i" ]] || source "$i"
             done
         fi
@@ -2085,6 +2091,7 @@ source_shell_conf() {
     readonly BASH_COMPLETIONS="$XDG_DATA_HOME/bash-completion/completions"  # note this path is likely referenced also in/from our bubblebox config
 
     readonly BB_OLAY_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/overlays"  # configured/set in ~/.config/bubblebox/config.yaml
+    # shellcheck disable=SC2034  # not referenced atm, kept to document the location
     readonly BB_DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/app-bind"  # configured/set in ~/.config/bubblebox/config.yaml
 }
 
@@ -2108,13 +2115,14 @@ setup_mok() {
         report "[$target_dir] not empty, assuming MOK keys already created; testing key enrollment..."
         # TODO: mokutil here exits w/ 1 on success, so cannot use w/ pipefail:
         #sudo mokutil --test-key "$cert_file" | grep -q 'is already enrolled' || { err "[$cert_file] not enrolled, verify MOK!"; return 1; }
-        local i="$(sudo mokutil --test-key "$cert_file")"
+        local i
+        i="$(sudo mokutil --test-key "$cert_file")"
         grep -qF 'is already enrolled' <<< "$i" && return 0
         err "[$cert_file] not enrolled, verify MOK!"
         return 1
     fi
 
-    is_noninteractive && { err "do not exec $FUNCNAME() in non-interactive mode; make sure to manually re-run this step!"; return 1; }
+    is_noninteractive && { err "do not exec ${FUNCNAME[0]}() in non-interactive mode; make sure to manually re-run this step!"; return 1; }
 
     exe "sudo openssl req -nodes -new -x509 -newkey rsa:2048 -keyout $target_dir/MOK.priv -outform DER -out $cert_file -days 36500 -subj '/CN=Laur Aliste/'" || return $?
     exe "sudo openssl x509 -inform der -in $cert_file -out $target_dir/MOK.pem" || return $?
@@ -2220,7 +2228,7 @@ update_clock() {
     #src='http://www.google.com'  # external source whose http headers to extract time from
 
     if [[ "$CONNECTED" -eq 0 ]]; then
-        report "we're not connected to net, skipping $FUNCNAME()..."
+        report "we're not connected to net, skipping ${FUNCNAME[0]}()..."
         return 0
     fi
 
@@ -2249,7 +2257,7 @@ create_apt_source() {
             g) grp_ptrn='-----BEGIN PGP PUBLIC KEY BLOCK-----.*END PGP PUBLIC KEY BLOCK-----' ;;  # PGP is embedded in a file at $key_url and needs to be grepped out from it
             a) arch=amd64 ;;
             k) k="$OPTARG" ;;  # means $key_url is a keyserver
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -2781,7 +2789,7 @@ fetch_release_from_git() {
             Z) selector='.zipball_url' ;;
             v) ver="tags/$OPTARG" ;;
             C) forge='codeberg' ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -2830,7 +2838,7 @@ _fetch_release_common() {
             s) skipadd=TRUE ;;
             D|S) extract_opts+=("-$opt") ;;
             f|n) extract_opts+=("-$opt" "$OPTARG") ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -2884,7 +2892,7 @@ resolve_dl_urls() {
                                                     # on the page!!
                                                     #readonly dl_url="$(grep -Po "$excluded"'.* href="\K'"$grep_tail"'(?=")' <<< "$page" | sort --unique)"
             E) excluded="$OPTARG" ;;  # pattern to blacklist from matched url
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -2971,7 +2979,7 @@ install_from_any() {
             f|n|d|O|P) install_file_args+=("-$opt" "$OPTARG") ;;
             U|D|A) install_file_args+=("-$opt") ;;
             I) id="$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3020,7 +3028,7 @@ fetch_extract_tarball_from_git() {
     while getopts 'TZCS' opt; do
         case "$opt" in
             T|Z|C|S) opts+=("-$opt") ;;
-            *) fail "unexpected arg [$opt] passed to ${FUNCNAME}()" -1 ;;
+            *) fail "unexpected arg [$opt] passed to ${FUNCNAME[0]}()" -1 ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3063,7 +3071,7 @@ extract_tarball() {
                dir_only=0 ;;
             n) readonly name_filter="$OPTARG"
                dir_only=0 ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3163,7 +3171,7 @@ install_from_git() {
             O|P|d) install_file_args+=("-$opt" "$OPTARG") ;;
             n|f|v) fetch_git_args+=("-$opt" "$OPTARG") ;;
             T|Z|C) fetch_git_args+=("-$opt") ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3355,7 +3363,7 @@ install_from_url() {
             s) skipadd=TRUE ;;
             D|A) opts+=("-$opt") ;;
             O|P|d) opts+=("-$opt" "$OPTARG") ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3394,7 +3402,7 @@ install_from_url_shell() {
     while getopts 's' opt; do
         case "$opt" in
             s) shell='sh' ;;  # TODO: rename opt to d) for dash (i.e. default shell on debian)?
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3434,7 +3442,7 @@ install_file() {
             P) perms="$OPTARG" ;;  # chmod
             A) asis=TRUE       # install file as-is, do not derive method from mimetype;
                noextract=TRUE ;;  # note -U is implied
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -3465,7 +3473,8 @@ install_file() {
     }
 
     _owner_perms() {
-        local f="$target/$(basename -- "$file")"
+        local f
+        f="$target/$(basename -- "$file")"
         [[ -z "$owner" ]] || exe "sudo chown -R -- '$owner' '$f'" || return 1
         [[ -z "$perms" ]] || exe "sudo chmod -R -- '$perms' '$f'" || return 1
     }
@@ -5316,7 +5325,7 @@ create_deb_install_and_store2() {
     while getopts 'C:' opt; do
         case "$opt" in
             C) readonly cmd="$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -5338,7 +5347,7 @@ create_deb_install_and_store() {
     while getopts 'C:' opt; do
         case "$opt" in
             C) readonly cmd="$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -5448,7 +5457,7 @@ install_keepassxc() {
 
 
 install_keepassxc_unlock() {  # https://github.com/sumwale/keepassxc-unlock
-    is_noninteractive && { err "do not exec $FUNCNAME() in non-interactive mode"; return 1; }
+    is_noninteractive && { err "do not exec ${FUNCNAME[0]}() in non-interactive mode"; return 1; }
     install_block  tpm2-tools  # provides TPM apis
     install_from_url_shell  kpxc-unlock 'https://raw.githubusercontent.com/sumwale/keepassxc-unlock/refs/heads/main/install.sh'
 }
@@ -5792,7 +5801,7 @@ py_install() {
                main_pkg="${OPTARG##*/}" ;;
             # for extra dependency injection, see https://stackoverflow.com/a/78884561/1803648
             e) readarray -t -d ',' extra_deps <<< "$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}(): -$opt" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}(): -$opt" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -5823,7 +5832,7 @@ fp_install() {  # flatpak install
     while getopts 'l:' opt; do
         case "$opt" in
             l) link="$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -5992,7 +6001,7 @@ build_polybar() {
 #   - example of similar stuff this function does
 # - https://optimizedbyotto.com/post/debian-packaging-from-git/
 build_deb() {
-    local opt pkg_name configure_extra build_deps dh_extra deb d OPTIND
+    local opt pkg_name configure_extra build_deps dh_extra d OPTIND
 
     d='.'
     while getopts 'C:D:X:' opt; do
@@ -6001,7 +6010,7 @@ build_deb() {
             #B) readonly build_deps="$OPTARG" ;;
             D) readonly dh_extra="$OPTARG" ;;
             X) readonly configure_extra="$OPTARG" ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -7388,6 +7397,7 @@ setup_podman() {
     return 0  # atm not using btrfs storage driver, as it's not really recommended/used by the devs themselves
     #################################################
 
+    # shellcheck disable=SC2034  # user_storage is referenced in commented-out logic below
     local conf user_conf user_storage
     conf='/etc/containers/storage.conf'
     user_conf="$HOME/.config/containers/storage.conf"
@@ -7442,7 +7452,7 @@ _setup_snapper() {
         while getopts 'c' opt; do
             case "$opt" in
                 c) custom=TRUE ;;  # custom, pre-existing subvolume to use instead of snapper-created nested subvol
-                *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+                *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
             esac
         done
         shift "$((OPTIND-1))"
@@ -7535,6 +7545,7 @@ install_block() {
     done
     shift "$((OPTIND-1))"
 
+    # shellcheck disable=SC2206  # splitting intended; globbing is off
     declare -ar list_to_install=($1)
     readonly extra_apt_params="$2"  # optional
     for i in "${list_to_install[@]}"; do
@@ -8551,7 +8562,7 @@ setup_seafile() {
     readonly ccnet_conf="$HOME/.ccnet"
     readonly parent_dir="$BASE_DATA_DIR/seafile"  # where libraries will be downloaded into
 
-    is_noninteractive && { err "do not exec $FUNCNAME() in non-interactive mode"; return 1; }
+    is_noninteractive && { err "do not exec ${FUNCNAME[0]}() in non-interactive mode"; return 1; }
     _init_seafile_cli || return 1
 
     if ! is_proc_running seaf-daemon; then
@@ -9038,7 +9049,7 @@ add_to_dl_log() {
 is_installed() {
     local ver="$1" id="$2"
 
-    [[ "$#" -eq 2 ]] || { err "2 args needed for ${FUNCNAME}()" -1; return 2; }  # sanity
+    [[ "$#" -eq 2 ]] || { err "2 args needed for ${FUNCNAME[0]}()" -1; return 2; }  # sanity
     if grep -Pq "^${id}:\t$(rgxesc "$ver")" "$GIT_RLS_LOG" 2>/dev/null; then  # note -P flag is just so \t is matched
         report "[${COLORS[GREEN]}$ver${COLORS[OFF]}] already processed, skipping ${id:+${COLORS[YELLOW]}${id}${COLORS[OFF]} }installation..." -1
         return 0
@@ -9275,15 +9286,16 @@ exe() {
            s) silent=1 ;;
            c) IFS=',' read -ra ok_codes <<< "$OPTARG"
               for ok_code in "${ok_codes[@]}"; do
-                is_digit "$ok_code" || { err "non-digit ok_code arg passed to ${FUNCNAME}: [$ok_code]"; return 1; }
-                [[ "${#ok_code}" -gt 3 ]] && { err "too long ok_code arg passed to ${FUNCNAME}: [$ok_code]"; return 1; }
+                is_digit "$ok_code" || { err "non-digit ok_code arg passed to ${FUNCNAME[0]}: [$ok_code]"; return 1; }
+                [[ "${#ok_code}" -gt 3 ]] && { err "too long ok_code arg passed to ${FUNCNAME[0]}: [$ok_code]"; return 1; }
               done ;;
-           *) err "unexpected opt [$opt] passed to $FUNCNAME"; return 1 ;;
+           *) err "unexpected opt [$opt] passed to ${FUNCNAME[0]}"; return 1 ;;
         esac
     done
     shift "$((OPTIND-1))"
 
-    readonly cmd="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1")"  # trim leading-trailing whitespace
+    cmd="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1")"  # trim leading-trailing whitespace
+    readonly cmd
 
     [[ -z "$silent" ]] && >&2 echo -e "${COLORS[GREEN]}-->${COLORS[OFF]} exe [${COLORS[YELLOW]}${cmd}${COLORS[OFF]}]"
     # TODO: collect and log command execution stderr?
@@ -9329,7 +9341,7 @@ select_items() {
         case "$opt" in
            s) is_single_selection=1 ;;
            h) hdr="$OPTARG" ;;
-           *) echo -e "unexpected opt [$opt] passed to $FUNCNAME"; return 1 ;;
+           *) echo -e "unexpected opt [$opt] passed to ${FUNCNAME[0]}"; return 1 ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -9706,7 +9718,7 @@ create_link() {
         case "$opt" in
             s) sudo=sudo ;;
             c) contents=1 ;;
-            *) fail "unexpected arg passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -10113,7 +10125,7 @@ is_f() {
             x) executable=TRUE ;;
             q) quiet=TRUE ;;
             m) msg="$OPTARG" ;;  # additional message to print on failure
-            *) fail "unexpected opt [$opt] passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -10145,7 +10157,7 @@ is_d() {
             n) nonempty=TRUE ;;
             q) quiet=TRUE ;;
             m) msg="$OPTARG" ;;  # additional message to print on failure
-            *) fail "unexpected opt [$opt] passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -10172,7 +10184,7 @@ ensure_d() {
     while getopts 's' opt; do
         case "$opt" in
             s) sudo=sudo ;;
-            *) fail "unexpected opt [$opt] passed to ${FUNCNAME}()" ;;
+            *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
@@ -10254,7 +10266,8 @@ rgxesc() {
 #
 # @returns {bool}  true, if passed string is non-empty, and on a single line.
 is_single() {
-    local s="$(tr -d '[:blank:]' <<< "$*")"  # make sure not to strip newlines!
+    local s
+    s="$(tr -d '[:blank:]' <<< "$*")"  # make sure not to strip newlines!
     #[[ -n "$s" && "$(wc -l <<< "$s")" -eq 1 ]]
     [[ -n "$s" && "$s" != *$'\n'* ]]
 }
