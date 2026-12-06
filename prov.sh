@@ -9406,15 +9406,19 @@ select_items() {
 
 remove_items_from_list() {
     local orig_list elements_to_remove i j
+    local -
+    set -o noglob  # lists are passed as strings
 
     [[ "$#" -ne 2 ]] && { err "exactly 2 args required"; return 1; }
 
+    # shellcheck disable=SC2206  # word splitting intended
     declare -a orig_list=( $1 )
+    # shellcheck disable=SC2206
     declare -ar elements_to_remove=( $2 )
 
     for i in "${!orig_list[@]}"; do
         for j in "${elements_to_remove[@]}"; do
-            [[ "$j" == "${orig_list[i]}" ]] && unset orig_list[i]
+            [[ "$j" == "${orig_list[i]}" ]] && unset 'orig_list[i]'  # quoted, as w/ nullglob unquoted [i] glob would expand to nothing
         done
     done
 
