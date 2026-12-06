@@ -12,9 +12,9 @@
 #
 # note this is effectively same as setup_apt() in our bootstrap script
 setup_apt() {
-    install -Tm644 <(wget -qO- 'https://github.com/laur89/dotfiles/raw/master/backups/apt_conf/00-main.pref') \
+    install -Tm644 <(wget -qO- 'https://github.com/laur89/dotfiles/raw/master/config_files/apt_conf/00-main.pref') \
         /etc/apt/preferences.d/00-main.pref
-    install -Tm644 <(wget -qO- 'https://github.com/laur89/dotfiles/raw/master/backups/apt_conf/debian.sources') \
+    install -Tm644 <(wget -qO- 'https://github.com/laur89/dotfiles/raw/master/config_files/apt_conf/debian.sources') \
         /etc/apt/sources.list.d/debian.sources
 
     # update index so new sources are made avail:
