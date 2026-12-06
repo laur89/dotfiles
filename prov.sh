@@ -2630,7 +2630,7 @@ install_devstuff() {
     install_kubectl
 
     #py_install pre-commit pre-commit-hooks
-    install_block pre-commit pre-commit-hooks
+    install_block 'pre-commit pre-commit-hooks'
 }
 
 
