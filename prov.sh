@@ -70,6 +70,7 @@ APT_ENVS='NEEDRESTART_MODE=l'
 APT_OPTS=''
 #umask 0077  # keep this in sync with what we set via systemd & ~/.profile!
 NPM_PRFX='NPM_CONFIG_IGNORE_SCRIPTS=true  NPM_CONFIG_MIN_RELEASE_AGE=7'  # also set in our ~/.npmrc, but duplicating here in case
+GIT_RLS_MIN_AGE_DAYS="${GIT_RLS_MIN_AGE_DAYS:-7}"  # releases fetched from git forges need to be at least this old; same idea as npm's MIN_RELEASE_AGE
 CURL_COMMON=(
     -fsSL
     -A "$USER_AGENT"
@@ -2772,18 +2773,23 @@ prepare_build_container() {  # TODO container build env not used atm
 # $2 - asset regex to be used (for jq's test()) to parse correct item from GH /releases page. note jq requires most likely double-backslashes!
 # $3 - what to rename resulting file as; optional, but recommended
 #
+# unless a version is pinned via -v, releases younger than $GIT_RLS_MIN_AGE_DAYS
+# are skipped in favour of the newest one old enough.
+#
 # see also:
 #  - https://github.com/OhMyMndy/bin-get
 #  - https://github.com/wimpysworld/deb-get
 fetch_release_from_git() {
-    local opt loc id OPTIND dl_url opts selector ver token forge
+    local opt id OPTIND dl_url opts selector ver forge json skipadd e
 
     declare -a opts
     ver=latest    # default
     forge=github  # default
     while getopts 'UDsSf:n:TZv:C' opt; do
         case "$opt" in
-            U|D|s|S) opts+=("-$opt") ;;
+            U|D|S) opts+=("-$opt") ;;
+            s) skipadd=1
+               opts+=("-$opt") ;;
             f|n) opts+=("-$opt" "$OPTARG") ;;
             T) selector='.tarball_url' ;;
             Z) selector='.zipball_url' ;;
@@ -2797,28 +2803,96 @@ fetch_release_from_git() {
     [[ -n "$selector" && -n "$2" ]] && { err "if -T or -Z options provided, then asset regex must not be given as it won't be used"; return 1; }
     [[ -z "$selector" ]] && selector=".assets[] | select(.name|test(\"$2\$\")) | .browser_download_url"
 
+    id="${forge}-${1//\//-}${3:+-$3}"  # note we append name to the id when defined (same repo might contain multiple binaries we're installing)
+    json="$(_git_forge_api "$forge" "$1/releases/$ver")" || { err "fetching [$ver] release of [$1] from $forge failed"; return 1; }
+    dl_url="$(jq -er "$selector" <<< "$json")" || { err "asset url resolution for [$1] via selector [$selector] failed w/ $?"; return 1; }
+    is_valid_url "$dl_url" || { err "resolved url for ${id} is improper: [$dl_url]; aborting"; return 1; }
+    [[ -z "$skipadd" ]] && is_installed "$dl_url" "$id" && return 2  # bail fast if already installed
+
+    if [[ "$ver" == latest ]] && [[ "$GIT_RLS_MIN_AGE_DAYS" -gt 0 ]]; then
+        json="$(_git_aged_release "$forge" "$1" "$selector" "$json" "${skipadd:-$id}")"
+        e=$?
+        [[ "$e" -ne 0 ]] && return "$e"
+        dl_url="$(jq -er "$selector" <<< "$json")" || { err "asset url resolution for [$1] via selector [$selector] failed w/ $?"; return 1; }
+        is_valid_url "$dl_url" || { err "resolved url for ${id} is improper: [$dl_url]; aborting"; return 1; }
+    fi
+
+    _fetch_release_common "${opts[@]}" "$id" "$dl_url" "$dl_url" "$3"
+}
+
+
+# query git forge's repos api.
+#
+# $1 - forge, github || codeberg
+# $2 - api path after the /repos/ segment, e.g. 'user/repo/releases/latest'
+_git_forge_api() {
+    local forge="$1" path="$2" token
+
     case "$forge" in
         github)
-            readonly loc="https://api.github.com/repos/$1/releases/$ver"
             token="$(getnetrc curl@ghapi.com)" || { token=''; report "couldn't resolve gh api token"; }
             token="${token//\\/\\\\}"; token="${token//\"/\\\"}"  # escape for curl config syntax
             # token is passed as curl config via stdin (-K -) to keep it out of argv, ie /proc/*/cmdline;
             # note including api version is recommended: https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#not-a-supported-version
-            dl_url="$(curl "${CURL_COMMON[@]}" -K - -H 'X-GitHub-Api-Version:2022-11-28' -- "$loc" \
-                    <<< "${token:+user = \"$token\"}" \
-                | jq -er "$selector")" || { err "asset url resolution from [$loc] via selector [$selector] failed w/ $?"; return 1; }
+            curl "${CURL_COMMON[@]}" -K - -H 'X-GitHub-Api-Version:2022-11-28' -- "https://api.github.com/repos/$path" \
+                <<< "${token:+user = \"$token\"}"
             ;;
         codeberg)
-            readonly loc="https://codeberg.org/api/v1/repos/$1/releases/$ver"
-            dl_url="$(curl "${CURL_COMMON[@]}" -- "$loc" \
-                | jq -er "$selector")" || { err "asset url resolution from [$loc] via selector [$selector] failed w/ $?"; return 1; }
+            curl "${CURL_COMMON[@]}" -- "https://codeberg.org/api/v1/repos/$path"
             ;;
-        *) fail "unexpected forge source [$forge]" ;;
+        *) err "unexpected forge source [$forge]"; return 1 ;;
     esac
+}
 
-    id="${forge}-${1//\//-}${3:+-$3}"  # note we append name to the id when defined (same repo might contain multiple binaries we're installing)
-    is_valid_url "$dl_url" || { err "resolved url for ${id} is improper: [$dl_url]; aborting"; return 1; }
-    _fetch_release_common "${opts[@]}" "$id" "$dl_url" "$dl_url" "$3"
+
+# echo the age of given timestamp in full days
+_age_days() {
+    local ts
+    ts="$(date -d "$1" +%s 2>/dev/null)" || return 1  # date(1) as opposed to jq, as codeberg's timestamps include utc offset
+    echo "$(( ($(date +%s) - ts) / 86400 ))"
+}
+
+
+# if given release is younger than $GIT_RLS_MIN_AGE_DAYS, find the newest
+# non-draft, non-prerelease release that's old enough and has an asset matching
+# our selector. echoes json of the release to be used.
+#
+# returns 2 if a release newer than the one we'd fall back to is already
+# installed, as otherwise we'd be downgrading.
+#
+# $1 - forge
+# $2 - git user/repo
+# $3 - jq asset selector
+# $4 - json of the latest release
+# $5 - installation id; pass 1 to skip the is-installed check (ie -s opt)
+_git_aged_release() {
+    local forge repo selector json id list age tag i ts url
+
+    forge="$1"; repo="$2"; selector="$3"; json="$4"; id="$5"
+
+    age="$(_age_days "$(jq -r '.published_at // .created_at' <<< "$json")")" || { err "couldn't resolve age of [$repo] release"; return 1; }
+    [[ "$age" -ge "$GIT_RLS_MIN_AGE_DAYS" ]] && { printf '%s' "$json"; return 0; }
+
+    tag="$(jq -r '.tag_name' <<< "$json")"
+    [[ "$forge" == github ]] && i='per_page' || i='limit'
+    list="$(_git_forge_api "$forge" "$repo/releases?${i}=30")" || { err "fetching [$repo] releases from $forge failed"; return 1; }
+
+    # note releases are ordered newest first
+    while IFS=$'\t' read -r i ts url; do
+        [[ "$id" != 1 ]] && is_installed "$url" "$id" && return 2
+        age="$(_age_days "$ts")" || continue
+        if [[ "$age" -ge "$GIT_RLS_MIN_AGE_DAYS" ]]; then
+            report "[$repo] release [$tag] is younger than ${GIT_RLS_MIN_AGE_DAYS} days, going with [$(jq -r ".[$i].tag_name" <<< "$list")]"
+            jq ".[$i]" <<< "$list"
+            return 0
+        fi
+    done < <(jq -r "to_entries[]
+        | select(.value.draft or .value.prerelease | not)
+        | [.key, (.value.published_at // .value.created_at), ([.value | try ($selector)][0] // empty)]
+        | @tsv" <<< "$list")
+
+    err "no [$repo] release older than ${GIT_RLS_MIN_AGE_DAYS} days found"
+    return 1
 }
 
 
