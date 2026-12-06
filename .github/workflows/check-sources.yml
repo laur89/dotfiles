@@ -1,0 +1,30 @@
+name: check-sources
+
+# early warning for upstream drift: renamed/removed apt packages, broken
+# third-party apt repos, changed git release asset names. see test/check-sources.sh
+on:
+  schedule:
+    - cron: '23 4 * * 1'  # weekly
+  workflow_dispatch:
+  push:
+    paths:
+      - prov.sh
+      - test/check-sources.sh
+      - config_files/apt_conf/**
+      - .github/workflows/check-sources.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: debian:testing
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: check sources
+        run: bash test/check-sources.sh --in-container  # bash, as image lacks git, so checkout falls back to a tarball
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
