@@ -6503,8 +6503,9 @@ EOF
 
 #magnus - magnifier app
 # majority of packages get installed at this point;
+# shellcheck disable=SC2034  # block* arrays are read indirectly via $block_ref
 install_from_repo() {
-    local block blocks block1 block2 block3 block4 block5 extra_apt_params inst_block_params
+    local block block_ref blocks block1 block2 block3 block4 block5 extra_apt_params inst_block_params
     local block1_nonwin block2_nonwin block3_nonwin block4_nonwin block_recommends
 
     declare -A extra_apt_params
@@ -7008,7 +7009,8 @@ install_from_repo() {
 
     exe 'sudo apt-get --yes update'
     for block in "${blocks[@]}"; do
-        if ! install_block ${inst_block_params[$block]} "$(eval echo "\${$block[@]}")" "${extra_apt_params[$block]}"; then
+        block_ref="${block}[*]"
+        if ! install_block ${inst_block_params[$block]} "${!block_ref}" "${extra_apt_params[$block]}"; then
             err "install_block() [$block] failed to install, see the logs"
             confirm -d Y "continue with setup? answering no will exit script" || exit 1
         fi
