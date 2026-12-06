@@ -10479,6 +10479,9 @@ cleanup() {
 #----------------------------
 #---  Script entry point  ---
 #----------------------------
+# when sourced (e.g. by test/check-sources.sh), only provide the functions:
+[[ "${BASH_SOURCE[0]}" != "$0" ]] && return 0
+
 export LC_ALL=C
 ORIG_OPTS=("$@")  # note our options must _not_ break on whitespace, given how ORIG_OPTS is referenced!
 PLATFORM="$HOSTNAME"  # default platform to hostname if not explicitly provided:
