@@ -2774,13 +2774,14 @@ prepare_build_container() {  # TODO container build env not used atm
 # $3 - what to rename resulting file as; optional, but recommended
 #
 # unless a version is pinned via -v, releases younger than $GIT_RLS_MIN_AGE_DAYS
-# are skipped in favour of the newest one old enough.
+# are skipped in favour of the newest one old enough; downloaded asset is verified
+# against forge-provided digest or upstream checksum file when available.
 #
 # see also:
 #  - https://github.com/OhMyMndy/bin-get
 #  - https://github.com/wimpysworld/deb-get
 fetch_release_from_git() {
-    local opt id OPTIND dl_url opts selector ver forge json skipadd e
+    local opt id OPTIND dl_url opts selector ver forge json skipadd chksum e
 
     declare -a opts
     ver=latest    # default
@@ -2817,7 +2818,8 @@ fetch_release_from_git() {
         is_valid_url "$dl_url" || { err "resolved url for ${id} is improper: [$dl_url]; aborting"; return 1; }
     fi
 
-    _fetch_release_common "${opts[@]}" "$id" "$dl_url" "$dl_url" "$3"
+    chksum="$(_git_rls_asset_checksum "$json" "$dl_url")"
+    _fetch_release_common "${opts[@]}" ${chksum:+-c "$chksum"} "$id" "$dl_url" "$dl_url" "$3"
 }
 
 
@@ -2896,6 +2898,48 @@ _git_aged_release() {
 }
 
 
+# echo [algo:hash] checksum of given release asset, or nothing if unavailable.
+# primary source is the digest computed by the forge itself (github does that
+# for assets uploaded since mid-'25); fallback is upstream-provided checksum file.
+#
+# note both are only as trustworthy as the upstream account uploading the
+# assets; it's mostly protection against tampering/corruption after upload.
+#
+# $1 - release json
+# $2 - asset download url
+_git_rls_asset_checksum() {
+    local json="$1" url="$2" asset digest sums_url sums hash i
+
+    asset="${url##*/}"
+    digest="$(jq -r --arg u "$url" '.assets[]? | select(.browser_download_url == $u) | .digest // empty' <<< "$json")"
+    if [[ "$digest" =~ ^(sha256|sha512):[[:xdigit:]]+$ ]]; then
+        echo "$digest"
+        return 0
+    fi
+
+    # per-asset checksum files first, then common ones like SHA256SUMS, checksums.txt, proj_1.0_checksums.txt:
+    sums_url="$(jq -r --arg a "$asset" '[.assets[]?
+        | select(.name == ($a + ".sha256") or .name == ($a + ".sha256sum") or .name == ($a + ".sha512"))]
+        + [.assets[]? | select(.name | test("(^|[-_.])(sha256sums?|sha512sums?|checksums?)(\\.txt)?$"; "i"))]
+        | .[0].browser_download_url // empty' <<< "$json")"
+
+    if [[ -n "$sums_url" ]] && is_valid_url "$sums_url"; then
+        sums="$(curl "${CURL_COMMON[@]}" --max-filesize 1048576 -- "$sums_url")" || { report "fetching checksums from [$sums_url] failed"; return 0; }
+        [[ "${sums_url##*/}" == "$asset".sha* ]] && i=1 || i=0  # per-asset file, might contain just the hash
+        hash="$(awk -v a="$asset" -v single="$i" '
+            { f = $NF; sub(/^\*/, "", f); sub(/^\.\//, "", f) }
+            f == a || (single && NR == 1 && NF == 1) { print $1; exit }' <<< "$sums")"
+
+        case "${#hash}" in
+            64)  [[ "$hash" =~ ^[[:xdigit:]]+$ ]] && { echo "sha256:$hash"; return 0; } ;;
+            128) [[ "$hash" =~ ^[[:xdigit:]]+$ ]] && { echo "sha512:$hash"; return 0; } ;;
+        esac
+    fi
+
+    report "no checksum available for [$asset], skipping verification"
+}
+
+
 # common logic for both fetch_release_from_{git,any}()
 # TODO: as of '25 only user is fetch_release_from_git()
 #
@@ -2903,13 +2947,14 @@ _git_aged_release() {
 #       the pass-through of flags to install_file() is messy tho, so unsure
 #
 _fetch_release_common() {
-    local opt extract_opts noextract skipadd id ver dl_url name tmpdir file OPTIND
+    local opt extract_opts noextract skipadd chksum id ver dl_url name tmpdir file OPTIND
 
     declare -a extract_opts
-    while getopts 'UsDSf:n:' opt; do
+    while getopts 'UsDSf:n:c:' opt; do
         case "$opt" in
             U) noextract=TRUE ;;
             s) skipadd=TRUE ;;
+            c) chksum="$OPTARG" ;;  # algo:hash, e.g. sha256:abc...
             D|S) extract_opts+=("-$opt") ;;
             f|n) extract_opts+=("-$opt" "$OPTARG") ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
@@ -2930,6 +2975,7 @@ _fetch_release_common() {
     exe "wget --user-agent='$USER_AGENT' --content-disposition -q --directory-prefix=$tmpdir '$dl_url'" || { err "wgetting [$dl_url] failed with $?"; return 1; }
     file="$(find "$tmpdir" -type f)"
     [[ -s "$file" ]] || { err "couldn't find single downloaded file in [$tmpdir]"; return 1; }
+    [[ -z "$chksum" ]] || verify_checksum "$file" "$chksum" || return 1
 
     if [[ -z "$noextract" ]] && is_archive "$file"; then
         file="$(extract_tarball "${extract_opts[@]}" "$file")" || return 1
@@ -2950,6 +2996,25 @@ _fetch_release_common() {
     #sanitize_apt "$tmpdir"  # think this is not really needed...
     echo "$file"  # note returned should be indeed path, even if only relative (ie './xyz'), not cleaned basename
     return 0
+}
+
+
+# $1 - file to verify
+# $2 - expected checksum in [algo:hash] format, where algo is sha256 || sha512
+verify_checksum() {
+    local file="$1" algo hash actual
+
+    algo="${2%%:*}"
+    hash="${2#*:}"
+    [[ "$algo" == sha256 || "$algo" == sha512 ]] || { err "unsupported checksum algo [$algo]"; return 1; }
+
+    actual="$("${algo}sum" -- "$file" | cut -d' ' -f1)" || { err "${algo}sum on [$file] failed"; return 1; }
+    if [[ "${actual,,}" != "${hash,,}" ]]; then
+        err "$algo checksum mismatch for [$file]: expected [$hash], got [$actual]"
+        return 1
+    fi
+
+    report "$algo checksum of [${file##*/}] verified"
 }
 
 
