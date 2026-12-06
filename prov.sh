@@ -7671,13 +7671,25 @@ install_dbus_broker() {
 }
 
 
+# whether apt has an installation candidate for given package.
+#
+# $1 - package name, optionally with target release, e.g. foo/unstable
+is_apt_pkg_avail() {
+    local pkg="$1" target_rls res
+
+    [[ "$pkg" == */* ]] && target_rls="t ${pkg#*/}"
+    res="$(apt-cache -qq${target_rls} policy "${pkg%%/*}" 2>/dev/null)"
+    [[ -n "$res" && "$res" != *'Candidate: (none)'* ]]
+}
+
+
 # provides the possibility to cherry-pick out packages.
 # this might come in handy, if few of the packages cannot be found/installed.
 #
 # TODO: should we exit non-0 with unavail_pkgs?
 install_block() {
     local opt OPTIND noinstall list_to_install extra_apt_params
-    local avail_pkgs unavail_pkgs i opts res target_rls
+    local avail_pkgs unavail_pkgs i opts
     local -
     set -o noglob  # because list_to_install arr is passed as str
 
@@ -7702,9 +7714,7 @@ install_block() {
             [[ "$opts" == *N* ]] && ! is_native && continue
             #[[ "$opts" == *F* ]] && unset noinstall  # !! cannot unset per pkg anymore as we're not installing pkgs individually
         fi
-        [[ "$i" == */* ]] && target_rls="t ${i#*/}" || unset target_rls
-        res="$(apt-cache -qq${target_rls} policy "${i%%/*}" 2>/dev/null)"
-        if [[ -n "$res" && "$res" != *'Candidate: (none)'* ]]; then
+        if is_apt_pkg_avail "$i"; then
             avail_pkgs+=("$i")
         else
             unavail_pkgs+=("$i")
