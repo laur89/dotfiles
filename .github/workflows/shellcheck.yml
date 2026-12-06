@@ -1,0 +1,31 @@
+name: shellcheck
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    env:
+      SC_VER: v0.11.0
+      SC_SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # pinned & verified, as runner image's shellcheck version drifts
+      - name: install shellcheck
+        run: |
+          curl -fsSL -o /tmp/sc.tar.gz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SC_VER}/shellcheck-${SC_VER}.linux.x86_64.tar.gz"
+          echo "${SC_SHA256}  /tmp/sc.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sc.tar.gz -C /tmp
+          sudo install -m755 "/tmp/shellcheck-${SC_VER}/shellcheck" /usr/local/bin/shellcheck
+          shellcheck --version
+
+      - name: shellcheck
+        run: shellcheck -S warning prov.sh btrfs-setup.sh post-preseed-setup.sh
