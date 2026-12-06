@@ -2792,9 +2792,12 @@ fetch_release_from_git() {
     case "$forge" in
         github)
             readonly loc="https://api.github.com/repos/$1/releases/$ver"
-            token="$(getnetrc curl@ghapi.com)" && token="-u $token" || report "couldn't resolve gh api token"
+            token="$(getnetrc curl@ghapi.com)" || { token=''; report "couldn't resolve gh api token"; }
+            token="${token//\\/\\\\}"; token="${token//\"/\\\"}"  # escape for curl config syntax
+            # token is passed as curl config via stdin (-K -) to keep it out of argv, ie /proc/*/cmdline;
             # note including api version is recommended: https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#not-a-supported-version
-            dl_url="$(curl "${CURL_COMMON[@]}" -H 'X-GitHub-Api-Version:2022-11-28' $token -- "$loc" \
+            dl_url="$(curl "${CURL_COMMON[@]}" -K - -H 'X-GitHub-Api-Version:2022-11-28' -- "$loc" \
+                    <<< "${token:+user = \"$token\"}" \
                 | jq -er "$selector")" || { err "asset url resolution from [$loc] via selector [$selector] failed w/ $?"; return 1; }
             ;;
         codeberg)
