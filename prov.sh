@@ -2827,17 +2827,25 @@ fetch_release_from_git() {
 #
 # $1 - forge, github || codeberg
 # $2 - api path after the /repos/ segment, e.g. 'user/repo/releases/latest'
+#
+# gh api is authenticated via netrc entry, falling back to $GITHUB_TOKEN env var (e.g. in CI)
 _git_forge_api() {
-    local forge="$1" path="$2" token
+    local forge="$1" path="$2" token auth
 
     case "$forge" in
         github)
-            token="$(getnetrc curl@ghapi.com)" || { token=''; report "couldn't resolve gh api token"; }
-            token="${token//\\/\\\\}"; token="${token//\"/\\\"}"  # escape for curl config syntax
-            # token is passed as curl config via stdin (-K -) to keep it out of argv, ie /proc/*/cmdline;
+            # note escaping for curl config syntax:
+            if token="$(getnetrc curl@ghapi.com 2>/dev/null)" && [[ -n "$token" ]]; then
+                token="${token//\\/\\\\}"; auth="user = \"${token//\"/\\\"}\""
+            elif [[ -n "$GITHUB_TOKEN" ]]; then
+                token="${GITHUB_TOKEN//\\/\\\\}"; auth="header = \"Authorization: Bearer ${token//\"/\\\"}\""
+            else
+                report "couldn't resolve gh api token"
+            fi
+            # auth is passed as curl config via stdin (-K -) to keep it out of argv, ie /proc/*/cmdline;
             # note including api version is recommended: https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#not-a-supported-version
             curl "${CURL_COMMON[@]}" -K - -H 'X-GitHub-Api-Version:2022-11-28' -- "https://api.github.com/repos/$path" \
-                <<< "${token:+user = \"$token\"}"
+                <<< "$auth"
             ;;
         codeberg)
             curl "${CURL_COMMON[@]}" -- "https://codeberg.org/api/v1/repos/$path"
