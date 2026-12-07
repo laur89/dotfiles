@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#
+# lints staged shell scripts w/ `bash -n` & shellcheck (same severity as CI, see
+# .github/workflows/shellcheck.yml).
+#
+# note it checks the staged (index) content, not the working tree, so partially
+# staged changes (e.g. a diff split into several commits) are verified exactly as
+# they'd be committed.
+#
+# activated in new clones by the pre-commit dispatcher in our git init.templateDir.
+# for a clone made without it, run `git init` in it once the template is in place, or:
+#   ln -s ../../.githooks/pre-commit .git/hooks/pre-commit
+# (we don't set core.hooksPath, as that'd also activate the legacy homeshick hooks in here)
+# bypass in an emergency:
+#   git commit --no-verify
+#######################
+set -o pipefail
+
+tmp="$(mktemp -d)" || exit 1
+trap 'rm -rf -- "$tmp"' EXIT
+
+command -v shellcheck >/dev/null || echo 'pre-commit: shellcheck not installed, only running [bash -n]' >&2
+
+rc=0
+while IFS= read -r -d '' f; do
+    # only shell scripts: *.sh, or a bash/sh shebang:
+    if [[ "$f" != *.sh ]] && ! git show ":$f" 2>/dev/null | head -n1 | grep -Eq '^#!.*\b(ba)?sh\b'; then
+        continue
+    fi
+
+    t="$tmp/${f//\//__}"
+    git show ":$f" > "$t" || { rc=1; continue; }
+
+    if ! out="$(bash -n "$t" 2>&1)"; then
+        printf '%s\n' "${out//"$t"/$f}" >&2
+        echo "pre-commit: [$f] failed [bash -n]" >&2
+        rc=1; continue
+    fi
+
+    if command -v shellcheck >/dev/null && ! shellcheck -S warning "$t" > "$tmp/sc.out" 2>&1; then
+        sed "s|$t|$f|g" "$tmp/sc.out" >&2
+        echo "pre-commit: [$f] failed shellcheck" >&2
+        rc=1
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+[[ "$rc" -eq 0 ]] || echo 'pre-commit: aborting commit; fix the above (or bypass w/ --no-verify)' >&2
+exit "$rc"
