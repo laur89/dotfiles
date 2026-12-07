@@ -2931,7 +2931,8 @@ _git_aged_release() {
         fi
     done < <(jq -r --argjson pre "$pre" "to_entries[]
         | select((.value.draft | not) and (\$pre or (.value.prerelease | not)))
-        | [.key, (.value.published_at // .value.created_at), ([.value | try ($selector)][0] // empty)]
+        | [.key, (.value.published_at // .value.created_at), ([.value | try ($selector)][0])]
+        | select(.[2] != null)  # releases w/o matching asset
         | @tsv" <<< "$list")
 
     err "no [$repo] release older than ${GIT_RLS_MIN_AGE_DAYS} days found"
@@ -9263,8 +9264,9 @@ dl_log_commit() {
 is_installed() {
     local ver="$1" id="$2"
 
-    [[ "$#" -eq 2 ]] || { err "2 args needed for ${FUNCNAME[0]}()" -1; return 2; }  # sanity
-    if grep -Pq "^${id}:\t$(rgxesc "$ver")" "$GIT_RLS_LOG" 2>/dev/null; then  # note -P flag is just so \t is matched
+    [[ "$#" -eq 2 && -n "$ver" ]] || { err "2 non-empty args needed for ${FUNCNAME[0]}()" -1; return 2; }  # sanity
+    # exact match on both fields, e.g. ver 1.2.1 must not match logged 1.2.10:
+    if awk -F'\t' -v id="${id}:" -v ver="$ver" '$1 == id && $2 == ver {f=1; exit} END {exit !f}' "$GIT_RLS_LOG" 2>/dev/null; then
         report "[${COLORS[GREEN]}$ver${COLORS[OFF]}] already processed, skipping ${id:+${COLORS[YELLOW]}${id}${COLORS[OFF]} }installation..." -1
         return 0
     fi
