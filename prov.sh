@@ -3995,7 +3995,7 @@ install_dbeaver() {  # https://dbeaver.io/download/
 # minimal CLI tool for managing and executing SQL queries across multiple databases
 # features: https://github.com/eduardofuncao/squix#highlights
 install_squix() {  # https://github.com/eduardofuncao/squix
-    install_bin_from_git -N squix eduardofuncao/squix '-linux-amd64 '
+    install_bin_from_git -N squix eduardofuncao/squix 'squix-linux-amd64'
 }
 
 
@@ -8574,7 +8574,7 @@ install_morphe() {  # https://github.com/MorpheApp
     ensure_d "$d" || return 1
 
     install_bin_from_git -A -N morphe.jar  -d "$d"  MorpheApp/morphe-desktop 'all.jar'
-    install_bin_from_git -A -N patches.mpp -d "$d"  MorpheApp/morphe-patches  'patches-.*\.mpp'
+    install_bin_from_git -A -N patches.mpp -d "$d"  MorpheApp/morphe-patches  'patches-.*[.]mpp'
 }
 
 
