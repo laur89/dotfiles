@@ -55,6 +55,7 @@ __SELECTED_ITEMS=''  # only select_items() *writes* into this one.
 PROFILE=''           # work || personal
 ALLOW_OFFLINE=0      # whether script is allowed to run when we're offline
 CONNECTED=0          # are we connected to the web? 1 || 0
+GIT_RLS_PENDING=''   # git release installations pending confirmation, see dl_log_commit()
 GIT_RLS_LOG=''       # log of all installed/fetched assets from git releases/latest page; will be defined later on at init;
 LOGGING_LVL=0                   # execution logging level (full install mode logs everything);
                                 # don't set log level too soon; don't want to persist bullshit.
@@ -2102,6 +2103,7 @@ setup_install_log_file() {
     if [[ -z "$GIT_RLS_LOG" ]]; then
         [[ -n "$CUSTOM_LOGDIR" ]] && readonly GIT_RLS_LOG="$CUSTOM_LOGDIR/install.log" || GIT_RLS_LOG="$TMP_DIR/.install.tmp"  # log of all installed debs/binaries from git releases/latest page
     fi
+    GIT_RLS_PENDING="$TMP_DIR/.git-rls-pending"
 }
 
 
@@ -3026,11 +3028,8 @@ _fetch_release_common() {
         file="$tmpdir/$name"
     fi
 
-    if [[ -z "$skipadd" ]]; then
-        # we're assuming here that installation succeeded from here on.
-        # it is optimistic, but removes repetitive calls.
-        add_to_dl_log "$id" "$ver"
-    fi
+    # logged only once caller confirms installation via dl_log_commit():
+    [[ -z "$skipadd" ]] && _dl_log_pending "$file" "$id" "$ver"
 
     #sanitize_apt "$tmpdir"  # think this is not really needed...
     echo "$file"  # note returned should be indeed path, even if only relative (ie './xyz'), not cleaned basename
@@ -3356,6 +3355,7 @@ install_from_git() {
 
     f="$(fetch_release_from_git "${fetch_git_args[@]}" "$1" "$2" "$name")" || return 1
     install_file "${install_file_args[@]}" "$f" "$name" || return 1
+    dl_log_commit "$f"
 }
 
 
@@ -3885,7 +3885,8 @@ install_k9s() {  # https://github.com/derailed/k9s
 install_krew() {  # https://github.com/kubernetes-sigs/krew
     local dir
     dir="$(fetch_extract_tarball_from_git  kubernetes-sigs/krew 'linux_amd64.tar.gz')" || return 1
-    exe "$dir/krew-linux_amd64  install krew"
+    exe "$dir/krew-linux_amd64  install krew" || return 1
+    dl_log_commit "$dir"
     #"$KREW" update || err "[krew update] failed w/ [$?]"
 }
 
@@ -4199,6 +4200,7 @@ install_alacritty() {
 
     # cleanup:
     exe 'popd'
+    dl_log_commit "$dir"
     exe "sudo rm -rf -- '$dir'"
     return 0
 }
@@ -4501,6 +4503,7 @@ install_ytdl() {  # https://github.com/yt-dlp/yt-dlp
         exe "rm -rf -- '$target'" || return 1  # rm previous installation
         ensure_d "$target" || return 1
         exe "mv -- '$dir' '$target/'" || return 1
+        dl_log_commit "$dir"
     }
 
     #install_bin_from_git -N ytdl yt-dlp/yt-dlp 'yt-dlp_linux'
@@ -4909,6 +4912,7 @@ install_ly_display_manager() {  # https://codeberg.org/fairyglade/ly
     exe 'mise x -- zig build' || { popd; return 1; }
     exe "mise x -- sudo env 'PATH=$PATH' zig build installnoconf -Dinit_system=systemd" || { popd; return 1; }  # PATH=$PATH as zig is avail as a shim; also see https://codeberg.org/fairyglade/ly/issues/921#issuecomment-10424028
     exe popd
+    dl_log_commit "$dir"
     # }}}
 
     exe "sudo install -m644 -CT '$CZ_DOTFILES/config_files/display_manager/ly.ini' /etc/ly/config.ini" || { err "installing ly conf failed w/ $?"; return 1; }
@@ -5126,6 +5130,7 @@ install_uv() {  # https://docs.astral.sh/uv/getting-started/installation/#github
     dir="$(fetch_extract_tarball_from_git  astral-sh/uv 'uv-x86_64-unknown-linux-gnu.tar.gz')" || return 1
     install_file "$dir/uv" || return 1
     install_file "$dir/uvx" || return 1
+    dl_log_commit "$dir"
 
     # shell completions:  # https://docs.astral.sh/uv/getting-started/installation/#shell-autocompletion
     exe "uv generate-shell-completion bash | tee $BASH_COMPLETIONS/uv.bash > /dev/null"
@@ -5455,6 +5460,7 @@ build_ddcutil() {
     )
     build_deb -C "$dir" ddcutil "${deps[@]}" || { err "build_deb() for ddcutil failed"; return 1; }
     exe "sudo dpkg -i $dir/ddcutil_*.deb" || { err "installing ddcutil failed"; return 1; }
+    dl_log_commit "$dir"
 
     # put package on hold so they don't get overridden by apt-upgrade:
     exe 'sudo apt-mark hold  ddcutil'
@@ -5486,6 +5492,7 @@ build_neowall() {  # https://github.com/1ay1/neowall
     echo "dir: $dir"
     return
     exe 'sudo dpkg -i $dir/neowall_*.deb' || { err "installing neowall failed"; return 1; }
+    dl_log_commit "$dir"
     exe 'sudo apt-mark hold  neowall'  # put package on hold so they don't get overridden by apt-upgrade
 
     exe "sudo rm -rf -- '$dir'"
@@ -6153,6 +6160,7 @@ build_polybar() {
     report 'building i3lock...'
     build_deb -C "$dir" polybar "${deps[@]}" || { err "build_deb() for polybar failed"; return 1; }
     exe "sudo dpkg -i $dir/polybar_*.deb" || { err "installing polybar failed"; return 1; }
+    dl_log_commit "$dir"
     #}
 
     # put package on hold so they don't get overridden by apt-upgrade:
@@ -9220,6 +9228,35 @@ add_to_dl_log() {
 
     [[ -s "$GIT_RLS_LOG" ]] && sed --follow-symlinks -i "/^${id}:/d" "$GIT_RLS_LOG"
     echo -e "${id}:\t${ver}\t$(date +'%d %b %Y %R')" >> "$GIT_RLS_LOG"
+}
+
+
+# record a git release asset fetched by _fetch_release_common() as pending
+# installation. as that runs in a subshell, the caller confirms successful
+# installation via dl_log_commit(), only after which the version is logged;
+# that way failed installations get retried on next run.
+#
+# $1 - path of the fetched asset, as returned to the caller
+# $2 - installation id
+# $3 - version
+_dl_log_pending() {
+    [[ -n "$GIT_RLS_PENDING" ]] || { add_to_dl_log "$2" "$3"; return; }  # e.g. sourced as a library
+    printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$GIT_RLS_PENDING"
+}
+
+
+# confirm successful installation of an asset returned by fetch_release_from_git()
+# et al, logging its version. no-op if nothing's pending for it (e.g. fetched w/ -s).
+#
+# $1 - path of the asset as returned by fetch_release_from_git()
+dl_log_commit() {
+    local path="$1" id ver
+
+    [[ -s "$GIT_RLS_PENDING" ]] || return 0
+    IFS=$'\t' read -r id ver < <(awk -F'\t' -v p="$path" '$1 == p {print $2 "\t" $3; exit}' "$GIT_RLS_PENDING")
+    [[ -n "$id" ]] || return 0
+    add_to_dl_log "$id" "$ver"
+    awk -F'\t' -v p="$path" '$1 != p' "$GIT_RLS_PENDING" > "$GIT_RLS_PENDING.tmp" && mv -- "$GIT_RLS_PENDING.tmp" "$GIT_RLS_PENDING"
 }
 
 
