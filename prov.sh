@@ -8921,30 +8921,52 @@ data-urlencode = \"password=${pw//\"/\\\"}\"" | jq -er '.token')" || { err "fetc
 }
 
 
-# https://wiki.debian.org/nftables
-# DO NOT edit our nftable rules, instead do it via firewalld
+# firewall: we use firewalld (installed w/ our base pkgs), configured via firewall-cmd.
+#
+# how firewalld & nftables interact:
+# - nftables is the kernel's packet filtering framework (+ the `nft` tool); firewalld is
+#   a daemon that programs it directly (via libnftables), into its own [inet firewalld]
+#   table, generated from its zone/service definitions. do NOT edit those rules via nft,
+#   changes would be lost on firewalld reload.
+# - nftables.service is a separate, optional unit that loads a static, hand-written ruleset
+#   from /etc/nftables.conf (debian's stock one is an empty accept-all ruleset). debian ships
+#   it disabled (no firewall is active by default); the firewalld pkg enables its own unit.
+# - in the kernel, tables from different tools coexist (a packet dropped by any of them stays
+#   dropped), but nftables.service runs [flush ruleset] on start, reload & stop, wiping _all_
+#   tables, firewalld's included; e.g. on a manual restart, or on upgrades, as its pkg restarts
+#   it then. so it's either firewalld, or nftables.service w/ a hand-written ruleset - never both.
 #
 # see also:
+# - https://wiki.debian.org/nftables
+# - https://firewalld.org/documentation/
 # - https://www.naturalborncoder.com/2024/10/installing-and-configuring-nftables-on-debian/
 # - https://term7.info/intro-raspberry-pi/#FIREWALL
 # - https://github.com/evilsocket/opensnitch/
 #   - note it also allows configuring system's fw rules (nftables): https://github.com/evilsocket/opensnitch/wiki/System-rules
 #   - TODO: does it conflict with firewalld?
 #
-# config file @ /etc/nftables.conf
-#
 # some commands:
-# - list ruleset:
+# - list ruleset (all tables):
 #    `sudo nft list ruleset`
 # - show firewalld-generated rules:
 #    `sudo nft list table inet firewalld`
+# - show firewalld's effective config:
+#    `sudo firewall-cmd --list-all`
 config_fw() {
-    # TODO: do we need to enable this service if we have firewalld installed?:
-    exe 'sudo systemctl enable nftables.service'
+    is_pkg_installed firewalld || { err "firewalld not installed, skipping firewall config"; return 1; }
+
+    # see above for why nftables.service must not run alongside firewalld; masked so
+    # nothing can start it either. note we don't stop it, as that'd flush the ruleset
+    # right away (incl. firewalld's); a still-loaded stock table is harmless & gone on reboot:
+    exe 'sudo systemctl disable nftables.service'
+    exe 'sudo systemctl mask nftables.service'
+    exe 'sudo systemctl enable --now firewalld.service' || return 1
 
     # enable kdeconnect:
     # note 'kdeconnect' here is one of pre-defined services, see all via `firewall-cmd --get-services`
     exe 'sudo firewall-cmd --permanent --zone=public --add-service=kdeconnect'
+    # --permanent only changes the stored config, reload to apply it to the running fw:
+    exe 'sudo firewall-cmd --reload'
 }
 
 
