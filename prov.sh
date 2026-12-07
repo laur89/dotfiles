@@ -31,8 +31,8 @@ shopt -s extglob   # enable extended pattern matching features
 
 TMP_DIR=/tmp  # changeable via an option (e.g. in VMs /tmp tmpfs might not be large enough)
 readonly KRING="$HOME/.local/share/kring.sala"  # note location is referenced in db's AutoOpen section/group
-readonly LUKS_USB="/tmp/.usb-luks-${RANDOM}.mnt"  # mountpoint
-readonly KPXC_KRING_DB="$LUKS_USB/passdb/fresh_keyring.kdbx"
+LUKS_USB=''  # mountpoint; defined once TMP_DIR is
+KPXC_KRING_DB=''  # defined once TMP_DIR is
 KPXC_DB=''  # will be defined downstream
 readonly SHELL_ENVS="$HOME/.config/shell/env_vars"       # location of our shell vars; expected to be pulled in via dotfiles mngr;
                                                          # note that contents of that file are somewhat important, as some
@@ -105,7 +105,7 @@ declare -A COLORS=(
     [OFF]=$'\033[0m'
     [BOLD]=$'\033[1m'
 )
-readonly NPMRC_BAK="/tmp/.npmrc.bak.$RANDOM"  # temp location where we _might_ move our npmrc to for the duration of this script;
+NPMRC_BAK=''  # defined once TMP_DIR is; temp location where we _might_ move our npmrc to for the duration of this script;
 readonly GIT_OPTS=(--depth 1 -j8)
 
 declare -a MANUAL_STEPS=(  # note this list is potentially modified later on
@@ -1806,12 +1806,13 @@ setup_ssh() {
     define_secret || return 1
 
     report "!!! loading SSH key(s)..."
-    command install -Tm500 <(echo -e "#!/usr/bin/env bash\nkeepassxc-cli show -q --attributes password -- '$KPXC_DB' 'master-ssh-key' <<< \"\$KPXC_PASS\"") /tmp/.kps
+    command install -Tm500 <(echo -e "#!/usr/bin/env bash\nkeepassxc-cli show -q --attributes password -- '$KPXC_DB' 'master-ssh-key' <<< \"\$KPXC_PASS\"") "$TMP_DIR/.kps" || return 1
     # TODO: keep an eye on keepassxc-cli, at one point it'll likely gain ssh-agent support.
     # NOTE: we run in a subshell just so the export is not global:
     ( export KPXC_PASS; keepassxc-cli attachment-export --stdout -q -- "$KPXC_DB" \
-            'master-ssh-key' priv_key <<< "$KPXC_PASS" | SSH_ASKPASS_REQUIRE=force SSH_ASKPASS=/tmp/.kps  ssh-add - ) \
-            || { err "pulling SSH key from pass db failed w/ $?; skipping ssh keys import"; return 1; }
+            'master-ssh-key' priv_key <<< "$KPXC_PASS" | SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$TMP_DIR/.kps"  ssh-add - ) \
+            || { err "pulling SSH key from pass db failed w/ $?; skipping ssh keys import"; rm -f -- "$TMP_DIR/.kps"; return 1; }
+    rm -f -- "$TMP_DIR/.kps"
 
     # following bit only needed if systemd is decrypting some partition/drive and its key is needed to be copied over: {{{
     #keepassxc-cli attachment-export -- "$KPXC_DB" 'backup-USB-thumb' keyfile.bin /tmp/usb_thumb_1.key
@@ -7817,10 +7818,13 @@ choose_step() {
         exit $e
     fi
 
-    if [[ "$TMP_DIR" == /tmp ]]; then
-        TMP_DIR+="/.${SELF}.$RANDOM"  # otherwise e.g. our `bb` commands might fail as it doesn't allow binding /tmp, $HOME etc
-        mkdir "$TMP_DIR" || exit 1
-    fi
+    # private (0700 & unpredictably named) per-run dir, removed by cleanup(); also needed
+    # as otherwise e.g. our `bb` commands might fail as it doesn't allow binding /tmp, $HOME etc:
+    TMP_DIR="$(mktemp -d -p "$TMP_DIR" ".${SELF}.XXXXXX")" || fail "creating tempdir under [$TMP_DIR] failed"
+    readonly TMP_DIR
+    readonly LUKS_USB="$TMP_DIR/.usb-luks.mnt"
+    readonly KPXC_KRING_DB="$LUKS_USB/passdb/fresh_keyring.kdbx"
+    readonly NPMRC_BAK="$TMP_DIR/.npmrc.bak"
     exe "cd -- '$TMP_DIR'" || fail  # not needed, but just in case to keep accidental trash in tmp;
                                     # also keep this _after_ restarting w/ `script`
     trap 'cleanup; exit' EXIT HUP INT QUIT PIPE TERM;
@@ -10528,6 +10532,14 @@ cleanup() {
     fi
 
     [[ "$MODE" -eq 1 ]] && remind_manual_steps
+
+    if [[ -s "$GIT_RLS_PENDING" ]]; then
+        echo -e "\n${COLORS[YELLOW]}installation of following git releases wasn't confirmed; they'll be retried on next run:${COLORS[OFF]}"
+        cut -f2 -- "$GIT_RLS_PENDING" | sort -u | sed 's/^/    /'
+    fi
+
+    # note --one-file-system, so we'd never descend into e.g. a still-mounted $LUKS_USB:
+    [[ "$TMP_DIR" == */."${SELF}".?????? && -d "$TMP_DIR" ]] && sudo rm -rf --one-file-system -- "$TMP_DIR"
 
     readonly __CLEANUP_EXECUTED_MARKER=1  # states cleanup() has been invoked;
 }
