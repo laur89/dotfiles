@@ -6307,7 +6307,7 @@ setup_nvim() {
 # - neovim-qt - Qt5 GUI interface for neovim
 install_neovide() {  # rust-based GUI front-end to neovim
     # alternative asset:   neovide.AppImage
-    install_bin_from_git -N neovide -n neovide  neovide/neovide 'neovide-linux-x86_64.tar'
+    install_bin_from_git -N neovide -n neovide  neovide/neovide 'neovide-linux-x86_64.tar.gz'
 }
 
 
