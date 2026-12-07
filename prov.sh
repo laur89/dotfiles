@@ -4417,7 +4417,7 @@ install_bat() {  # https://github.com/sharkdp/bat
 
 # TUI to organize your time: Pomodoro, Countdown, Timer, Event
 install_timr() {  # https://github.com/sectore/timr-tui
-    install_bin_from_git -N timr sectore/timr-tui '-linux_x86_64.tar.gz'
+    install_bin_from_git -N timr sectore/timr-tui 'timr-tui-[0-9.]+-linux_x86_64.tar.gz'
 }
 
 
