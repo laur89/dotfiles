@@ -507,7 +507,7 @@ _var_expand_install() {
         [[ -e "$dest" ]] && { err "dest [$dest] is not a dir, but exists and is [$(file_type "$dest")]"; return 1; }
         [[ "$install_opts" != *D* ]] && { err "dest [$dest] is not a dir and -D flag not provided"; return 1; }
     fi
-    exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$in' >| '$tmpfile'" || { err "sed-ing file [$in] failed"; return $?; }
+    exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$in' >| '$tmpfile'" || { err "sed-ing file [$in] failed"; return 1; }
     exe "${sudo:+sudo }install -m$perms $install_opts '$tmpfile' '$dest'" || { err "installing [$in] to [$dest] failed"; return 1; }
     rm -- "$tmpfile"
     return 0
@@ -887,6 +887,7 @@ setup_sudoers() {
     is_f -m "won't install it" "$file" || return 1
 
     exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
+    exe "sudo visudo -cqf '$tmpfile'" || { err "[$tmpfile] failed sudoers syntax check, not installing it"; return 1; }
     exe "sudo install -m440 -CT '$tmpfile' '$sudoers_dest/sudoers'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
 }
 
@@ -1025,15 +1026,18 @@ clone_repo_subdir() {
     [[ -z "$install_dir" ]] && { err "need to provide target directory."; return 1; }
     [[ "$install_dir" != */ ]] && install_dir+="/$(basename -- "$path")"
 
-    if [[ -d "$install_dir" ]]; then
-        rm -rf -- "$install_dir" || { err "removing existing install_dir [$install_dir] failed w/ $?"; return 1; }
-    fi
-
-    tmpdir="$TMP_DIR/.clone-repo-subdir-$RANDOM"
+    tmpdir="$(mkt clone-repo-subdir)" || return 1
     exe "git clone -n --depth=1 --filter=tree:0 https://$hub/${repo}.git '$tmpdir'" || { err "cloning [$hub/$repo] failed w/ $?"; return 1; }
     exe "git -C '$tmpdir' sparse-checkout set --no-cone $path" || return 1
     exe "git -C '$tmpdir' checkout" || return 1
+    [[ -e "$tmpdir/$path" ]] || { err "[$path] not found in [$hub/$repo]"; return 1; }
+
+    # only replace existing installation once the new one has been fetched:
+    if [[ -d "$install_dir" ]]; then
+        rm -rf -- "$install_dir" || { err "removing existing install_dir [$install_dir] failed w/ $?"; return 1; }
+    fi
     exe "mv -- '$tmpdir/$path' '$install_dir'" || return 1
+    rm -rf -- "$tmpdir"
     #exe "git -C '$install_dir' pull" || return 1
 }
 
@@ -1244,7 +1248,7 @@ install_ssh_server() {
         exe "sudo install -m644 -C '$banner' '$sshd_confdir'" || { err "installing [$banner] failed w/ $?"; return 1; }
     fi
 
-    exe "sudo systemctl enable sshd.service"
+    exe "sudo systemctl enable ssh.service"  # note sshd.service is only an alias, which can't be enabled
 
     return 0
 }
@@ -1255,7 +1259,7 @@ create_mountpoint() {
 
     [[ -z "$mountpoint" ]] && { err "cannot pass empty mountpoint arg"; return 1; }
     ensure_d -s "$mountpoint" || return 1
-    exe "sudo chmod 777 -- '$mountpoint'"  # TODO: why 777 ???
+    exe "sudo chmod 755 -- '$mountpoint'"
 }
 
 
@@ -1344,8 +1348,11 @@ install_sshfs() {
 
         # add $server_ip to root's known_hosts, if not already present:
         check_progs_installed  ssh-keygen ssh-keyscan || { err "some necessary SSH tools not installed, check that out; skipping remote addition to root's known_hosts"; return 1; }
-        if [[ -z "$(sudo ssh-keygen -F "$server_ip")" ]]; then
-            exe "sudo ssh-keyscan -H '$server_ip' >> /root/.ssh/known_hosts" || err "adding host [$server_ip] to /root/.ssh/known_hosts failed"
+        local kh_host="$server_ip"
+        [[ "$ssh_port" != 22 ]] && kh_host="[$server_ip]:$ssh_port"  # known_hosts format for non-default ports
+        if [[ -z "$(sudo ssh-keygen -F "$kh_host")" ]]; then
+            exe "sudo install -d -m700 /root/.ssh && sudo ssh-keyscan -p '$ssh_port' -H '$server_ip' | sudo tee -a /root/.ssh/known_hosts > /dev/null" \
+                || err "adding host [$kh_host] to /root/.ssh/known_hosts failed"
         fi
         # note2: also could circumvent known_hosts issue by adding 'StrictHostKeyChecking=no'; it does add a bit insecurity tho
     done
@@ -1842,7 +1849,7 @@ import_chezmoi_key() {
 
     define_secret || return 1
     report 'loading chezmoi key...'
-    ensure_d "$(basename -- "$t")" || return 1
+    ensure_d "$(dirname -- "$t")" || return 1
     keepassxc-cli attachment-export -q -- "$KPXC_DB" 'chezmoi-key' key.txt "$t" <<< "$KPXC_PASS" || { err "[chezmoi-key] import failed w/ $?"; return 1; }
     chmod 600 "$t"
 }
@@ -1852,7 +1859,7 @@ import_chezmoi_key() {
 define_secret() {
     if ! [[ -s "$KPXC_DB" ]]; then
         while true; do
-            read -rp 'enter kpxc db location: ' KPXC_DB
+            read -rp 'enter kpxc db location: ' KPXC_DB || { err 'EOF on stdin'; return 1; }
             is_f -nm 'try again' "$KPXC_DB" && break
             unset KPXC_DB
         done
@@ -1861,7 +1868,7 @@ define_secret() {
     # NOTE: do not `export` KPXC_PASS!
     if [[ -z "$KPXC_PASS" ]]; then
         while true; do
-            read -rsp 'enter kpxc pass: ' KPXC_PASS
+            read -rsp 'enter kpxc pass: ' KPXC_PASS || { err 'EOF on stdin'; return 1; }
             # test the pass:
             keepassxc-cli ls -q "$KPXC_DB" <<< "$KPXC_PASS" > /dev/null && break
             err 'incorrect pass, try again'
@@ -1920,7 +1927,7 @@ setup_chezmoi() {
     # NOTE: this first [init --apply] will ask for an encryption key passphrase
     #       if we're using encryption:
     # TODO: init takes currently ages, some 3+ minutes. find out why
-    exe "chezmoi init --apply ${force:+--force }git@codeberg.org/laur/dots.git"  # pull & install dotfiles
+    exe "chezmoi init --apply ${force:+--force }ssh://git@codeberg.org/laur/dots.git"  # pull & install dotfiles
 
     # note modify_mngr doctor can only be ran _after_ init, as otherwise it'll complain about missing ~/.local/share/chezmoi/:
     exe 'chezmoi_modify_manager --doctor'  # verify all's well from manager's perspective
@@ -1996,7 +2003,7 @@ setup_global_bash_settings() {
 
     readonly global_bashrc='/etc/bash.bashrc'
     readonly global_profile='/etc/profile.d'   # note this stuff might be sourced by other shells than Bournes (see https://unix.stackexchange.com/a/541585/47501); sourced by /etc/profile
-    readonly ps1='PS1="\[\033[0;37m\]\342\224\214\342\224\200\$([[ \$? != 0 ]] && echo \"[\[\033[0;31m\]\342\234\227\[\033[0;37m\]]\342\224\200\")[$(if [[ ${EUID} -eq 0 ]]; then echo "\[\033[0;33m\]\u\[\033[0;37m\]@\[\033\[\033[0;31m\]\h"; else echo "\[\033[0;33m\]\u\[\033[0;37m\]@\[\033[0;96m\]\h"; fi)\[\033[0;37m\]]\342\224\200[\[\033[0;32m\]\w\[\033[0;37m\]]\n\[\033[0;37m\]\342\224\224\342\224\200\342\224\200\342\225\274 \[\033[0m\]"  # own-ps1-def-marker'
+    readonly ps1='PS1="\[\033[0;37m\]\342\224\214\342\224\200\$([[ \$? != 0 ]] && echo \"[\[\033[0;31m\]\342\234\227\[\033[0;37m\]]\342\224\200\")[$(if [[ ${EUID} -eq 0 ]]; then echo "\[\033[0;33m\]\u\[\033[0;37m\]@\[\033[0;31m\]\h"; else echo "\[\033[0;33m\]\u\[\033[0;37m\]@\[\033[0;96m\]\h"; fi)\[\033[0;37m\]]\342\224\200[\[\033[0;32m\]\w\[\033[0;37m\]]\n\[\033[0;37m\]\342\224\224\342\224\200\342\224\200\342\225\274 \[\033[0m\]"  # own-ps1-def-marker'
 
     is_f -m 'cannot modify it' "$global_bashrc" || return 1
 
@@ -4344,7 +4351,7 @@ install_bitlbee() {  # https://github.com/bitlbee/bitlbee
         # }
 
         # put package on hold so they don't get overridden by apt-upgrade:
-        exe "sudo apt-mark hold  $name"
+        exe "sudo apt-mark hold  purple-slack"  # note it's the deb's package name, not $name
         exe "sudo rm -rf -- $tmpdir"
         add_to_dl_log  "$name" "$ver"
 
@@ -4754,8 +4761,8 @@ EOF
         jq -reM '""' <<< "$json" 2>/dev/null || { err "[$name] mcp definition not a valid json: [$json]"; return 1; }
         [[ -s "$conf" ]] || echo '{"mcpServers":{}}' > "$conf" || err "[$conf] init err"
         jq --arg name "$name" --argjson server "$json" \
-           '.mcpServers[$name] = $server' "$conf" >| "$tmpfile" || err ".claude jq err $?"
-        is_same_json "$tmpfile" "$conf" || exe "mv -- '$tmpfile' '$conf'"
+           '.mcpServers[$name] = $server' "$conf" >| "$tmpfile" || { err ".claude jq err $?"; rm -f -- "$tmpfile"; return 1; }
+        is_same_json "$tmpfile" "$conf" && rm -f -- "$tmpfile" || exe "mv -- '$tmpfile' '$conf'"
     }
 
     _config_for_profile() {
@@ -4877,7 +4884,7 @@ install_lemurs_display_manager() {  # https://github.com/coastalwhite/lemurs
     exe "sudo install -m644 -CT '$tmpdir/extra/lemurs.pam' '/etc/pam.d/lemurs'" || return 1
 
     # Cache the current user:
-    exe "echo 'xinitrc\n$USER' | sudo tee /var/cache/lemurs > /dev/null" || return 1
+    exe "printf 'xinitrc\n%s\n' '$USER' | sudo tee /var/cache/lemurs > /dev/null" || return 1
     exe -c 0,1 "sudo systemctl disable lightdm.service display-manager.service ly@tty2.service" || return 1  # allowed to fail w/ 1 if service doesn't exist
 
     exe "sudo install -m644 -CT '$tmpdir/extra/lemurs.service' '/usr/lib/systemd/system/lemurs.service'" || return 1
@@ -5939,8 +5946,7 @@ EOF
     report 'building i3...'
 
     build_deb || { err 'build_deb() for i3 failed'; popd; return 1; }
-    exe 'sudo dpkg -i ./i3-wm_*.deb'
-    exe 'sudo dpkg -i ./i3_*.deb'
+    exe 'sudo dpkg -i ./i3-wm_*.deb ./i3_*.deb' || { err 'installing i3 debs failed'; popd; return 1; }
 
     # put package on hold so they don't get overridden by apt-upgrade:
     exe 'sudo apt-mark hold  i3 i3-wm'
@@ -6611,7 +6617,7 @@ install_fonts() {
   "mounts": {
     "$tmpdir": "bind",
     "~/.fonts": "ro-bind",
-    "{xdg_cache}/fontconfig": bind-create,
+    "{xdg_cache}/fontconfig": "bind-create",
     "{xdg_data}/fonts/NerdFonts": "bind-create"
   }
 }
@@ -7467,12 +7473,13 @@ install_vbox_guest() {
 
     ensure_d "$tmp_mount" || return 1
     exe "sudo mount /dev/cdrom $tmp_mount" || { err "mounting guest-utils from /dev/cdrom to [$tmp_mount] failed w/ $? - is image mounted in vbox and in expected (likely first) slot?"; return 1; }
-    [[ -x "$bin" ]] || { err "[$bin] not an executable file"; return 1; }
+    [[ -x "$bin" ]] || { err "[$bin] not an executable file"; exe "sudo umount $tmp_mount"; return 1; }
     label="$(grep --text -Po '^label=.\K.*(?="$)' "$bin")"  # or grep for 'INSTALLATION_VER'?
 
     if ! is_single "$label"; then
         err "found vbox additions ver was unexpected: [$label]; will continue w/ installation"
     elif is_installed "$label" vbox-guest-additions; then
+        exe "sudo umount $tmp_mount"
         return 2
     fi
 
@@ -9057,7 +9064,7 @@ configure_updatedb() {
 
         line="$(grep -Po "^${key}=\"\K.*(?=\"$)" "$conf")"  # extract the value between quotes
         for i in "${values[@]}"; do
-            [[ "$line" =~ ([[:space:]]|^)"$(rgxesc "$i")"([[:space:]]|$) ]] && continue  # path already included
+            [[ "$line" =~ ([[:space:]]|^)"$i"([[:space:]]|$) ]] && continue  # path already included; note quoted part is matched literally
             line+="${line:+ }$i"
             modified=TRUE
         done
@@ -9081,7 +9088,7 @@ configure_updatedb() {
 # add our USER to given group, if not already in it
 add_to_group() {
     local group="$1"
-    if ! id -Gn "$USER" | grep -Eq "\b${group}\b"; then
+    if ! id -Gn "$USER" | tr ' ' '\n' | grep -Fxq -- "$group"; then
         exe "sudo adduser $USER $group" || return $?
     fi
 }
@@ -9416,10 +9423,11 @@ confirm() {
         [[ -n "$msg" ]] && >&2 echo -e "$msg"
 
         if is_noninteractive; then
-            read -r -t "$timeout" yno
-            if [[ $? -gt 128 ]]; then yno="$default"; fi  # read timed out
+            read -r -t "$timeout" yno || yno="$default"  # timed out or EOF
+            [[ -z "$yno" ]] && yno="$default"
+            [[ -z "$yno" ]] && { err "no answer nor default given in non-interactive mode, assuming [no]" "->"; return 1; }
         else
-            read -r yno
+            read -r yno || { err 'EOF on stdin, assuming [no]' "->"; return 1; }
         fi
 
         case "$(tr '[:lower:]' '[:upper:]' <<< "$yno")" in
@@ -9996,7 +10004,7 @@ is_secure_boot() {
 # passed, not a literal path to the link-to-be-created. in this case dir needs to exist,
 # it doesn't get automatically created
 create_link() {
-    local opt OPTIND src srcs node target trgt sudo contents
+    local opt OPTIND src srcs node target trgt sudo contents e
 
     while getopts 'sc' opt; do
         case "$opt" in
@@ -10032,10 +10040,10 @@ create_link() {
         fi
 
         $sudo test -h "$trgt" && exe "${sudo:+$sudo }rm -- '$trgt'"  # only remove $trgt if it's already a symlink
-        exe "${sudo:+$sudo }ln -s -- '$node' '$trgt'"
+        exe "${sudo:+$sudo }ln -s -- '$node' '$trgt'" || e=1
     done
 
-    return 0
+    return "${e:-0}"
 }
 
 
