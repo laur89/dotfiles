@@ -8777,7 +8777,7 @@ _init_seafile_cli() {
 #  - seaf-cli desync -d /path/to/local/library  -> desync with server
 # shellcheck disable=SC2329
 setup_seafile() {
-    local ccnet_conf parent_dir libs lib domain user passwd libs_conf
+    local ccnet_conf parent_dir libs lib domain user passwd libs_conf token user_conf
 
     readonly ccnet_conf="$HOME/.ccnet"
     readonly parent_dir="$BASE_DATA_DIR/seafile"  # where libraries will be downloaded into
@@ -8800,15 +8800,27 @@ setup_seafile() {
 
     select_items -h 'choose libraries to sync' "${libs[@]}" || return
 
-    for lib in "${__SELECTED_ITEMS[@]}"; do
-        [[ -z "$domain" ]] && read -rp 'enter seafile domain (e.g. https://sea.example.com): ' domain
-        [[ -z "$user" ]] && read -rp 'enter seafile user (should be mail): ' user
-        [[ -z "$passwd" ]] && read -rsp 'enter seafile pass: ' passwd
-        [[ -z "$domain" || -z "$user" || -z "$passwd" ]] && { err "some of {domain,user,pass} were not given"; return 1; }
+    read -rp 'enter seafile domain (e.g. https://sea.example.com): ' domain
+    read -rp 'enter seafile user (should be mail): ' user
+    read -rsp 'enter seafile pass: ' passwd
+    [[ -z "$domain" || -z "$user" || -z "$passwd" ]] && { err "some of {domain,user,pass} were not given"; return 1; }
 
+    # resolve api token ourselves (same as seaf-cli would), so the password needn't be
+    # passed to seaf-cli via argv; creds are passed to curl as config via stdin:
+    local u="${user//\\/\\\\}" pw="${passwd//\\/\\\\}"  # escaping for curl config syntax
+    token="$(curl "${CURL_COMMON[@]}" -K - -- "${domain%/}/api2/auth-token/" \
+        <<< "data-urlencode = \"username=${u//\"/\\\"}\"
+data-urlencode = \"password=${pw//\"/\\\"}\"" | jq -er '.token')" || { err "fetching seafile api token failed"; return 1; }
+    unset passwd pw
+
+    user_conf="$TMP_DIR/.seafile-user.conf"
+    ( umask 077; printf '[account]\ntoken = %s\n' "$token" > "$user_conf" ) || return 1
+
+    for lib in "${__SELECTED_ITEMS[@]}"; do
         seaf-cli download-by-name --libraryname "$lib" -s "$domain" \
-            -d "$parent_dir" -u "$user" -p "$passwd" || { err "[seaf-cli download-by-name] for lib [$lib] failed w/ $?"; continue; }
+            -d "$parent_dir" -u "$user" -C "$user_conf" || { err "[seaf-cli download-by-name] for lib [$lib] failed w/ $?"; continue; }
     done
+    rm -f -- "$user_conf"
 }
 
 
