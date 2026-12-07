@@ -2707,7 +2707,6 @@ install_own_builds() {
     install_open_eid
     #install_binance
     install_electrum_wallet
-    install_revanced
     install_apkeditor
     install_display_manager
 
@@ -8016,7 +8015,6 @@ __choose_prog_to_build() {
         install_binance
         install_cloudflare_speed_cli
         install_electrum_wallet
-        install_revanced
         install_apkeditor
         install_vbox_guest
         install_kvm
@@ -8584,19 +8582,9 @@ install_electrum_wallet() {
 }
 
 
-# alternatives:
-# - morphe - revanced spin-off i think? some dev drama, dunno -- https://github.com/MorpheApp
-#   - note root mode installation is hidden: In Settings go to Advanced and then Primary Installer. Select Rooted mount installer.
-install_revanced() {  # https://github.com/ReVanced
-    local d="$BASE_PROGS_DIR/revanced"
-    ensure_d "$d" || return 1
-
-    install_bin_from_git -A -N revanced.jar -d "$d"  ReVanced/revanced-cli 'all.jar'
-    install_bin_from_git -A -N patches.rvp  -d "$d"  ReVanced/revanced-patches  'patches-.*.rvp'
-}
-
-
 # revanced revivied; or... re-revanced?
+#
+# note root mode installation is hidden: In Settings go to Advanced and then Primary Installer. Select Rooted mount installer.
 #
 # cli:
 # - https://github.com/MorpheApp/morphe-desktop#cli
@@ -8606,11 +8594,11 @@ install_morphe() {  # https://github.com/MorpheApp
     ensure_d "$d" || return 1
 
     install_bin_from_git -A -N morphe.jar  -d "$d"  MorpheApp/morphe-desktop 'all.jar'
-    install_bin_from_git -A -N patches.mpp -d "$d"  MorpheApp/morphe-patches  'patches-.*[.]mpp'
+    install_bin_from_git -A -N patches.mpp -d "$d"  MorpheApp/morphe-patches 'patches-.*[.]mpp'
 }
 
 
-# requirement for our revanced workflow; iirc it's for merging APKs
+# requirement for our revanced/morphe workflow; IIRC it's for merging APKs
 install_apkeditor() {  # https://github.com/REAndroid/APKEditor
     local d="$BASE_PROGS_DIR/apkeditor"
     ensure_d "$d" || return 1
