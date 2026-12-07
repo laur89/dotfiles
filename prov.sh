@@ -275,6 +275,8 @@ setup_udev() {
             installed+=("$udev_target/$(basename -- "$file")")
             tmpfile="$TMP_DIR/.udev_setup-$RANDOM"
             exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
+            # note names are resolved only at event time, as e.g. groups referenced might not exist yet:
+            exe "udevadm verify --resolve-names=late --no-style '$tmpfile'" || { err "[$file] failed udev rules validation, not installing it"; continue; }
             exe "sudo install -m644 -CT '$tmpfile' '$udev_target/$(basename -- "$file")'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
         done
     done
@@ -622,6 +624,21 @@ setup_systemd() {
         return 0
     }
 
+    # warn-only, as it also fails if e.g. a unit's executable isn't installed (yet):
+    __verify_unit() {
+        local inf="$1" unit="$2" user="$3" sudo=sudo d out
+
+        [[ "$unit" == *@.* ]] && return 0  # templates can't be verified as-is
+        # verify system units as root, as e.g. executability of ExecStart= binaries is
+        # checked w/ the caller's perms, and some are only executable by their service user:
+        [[ -n "$user" ]] && unset sudo
+        d="$(mkt sysd-verify)" || return 0
+        sed -e "s/{USER_PLACEHOLDER}/$USER/g" -e "s/{UID_PLACEHOLDER}/$EUID/g" "$inf" > "$d/$unit" \
+            && out="$($sudo systemd-analyze ${user:+--user} verify --man=no -- "$d/$unit" 2>&1)" \
+            || err "[$unit] failed [systemd-analyze verify], installing anyway:\n$out"
+        rm -rf -- "$d"
+    }
+
     __installed() {
         [[ -n "$user" ]] && installed_user+=("$1") || installed_global+=("$1")
     }
@@ -659,6 +676,7 @@ setup_systemd() {
             # as of '25 they are (ctrl+f following line in above page): ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice", or ".scope".
             # note .device & .scope should not be allowed
             if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then
+                __verify_unit "$node" "$unit" "$user"
                 __installed "$tdir/$unit"
                 __var_expand_move $sudo "$node" "$tdir/$unit" || continue
                 __clean_links_and_enable $user "$unit" "$tdir"
@@ -708,7 +726,7 @@ setup_systemd() {
     exe 'systemctl --user daemon-reload'  # --user flag manages the user services under ~/.config/systemd/user/
     exe 'sudo systemctl daemon-reload'
 
-    unset __var_expand_move __process __clean_links_and_enable __unit_links
+    unset __var_expand_move __process __clean_links_and_enable __unit_links __verify_unit __installed __disable_stale
 }
 
 
