@@ -68,7 +68,6 @@ EXECUTION_LOG="$HOME/installation-execution-$(date +%d-%b-%y--%R).log"  # do not
 # NOTE: do not add '.log' suffix to these; it messes up how `bat` shows colorcodes; not the case for `less` tho:
 SCRIPT_LOG="$HOME/installation-execution-term-$(date +%d-%b-%y--%R)"
 
-SYSCTL_CHANGED=0       # states whether sysctl config got changed
 APT_ENVS='NEEDRESTART_MODE=l'
 APT_OPTS=''
 #umask 0077  # keep this in sync with what we set via systemd & ~/.profile!
@@ -246,6 +245,7 @@ install_acpi_events() {
     done
 
     prune_stale_installs -s  acpi-events "${installed[@]}"
+    exe 'sudo systemctl try-restart acpid.service'  # acpid only reads event files on startup; its unit has no reload
     return 0
 }
 
@@ -359,6 +359,7 @@ setup_smartd() {
     exe "sudo install -m644 -CT '$tmpfile' '$conf'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
 
     exe 'sudo systemctl enable smartmontools.service'  # TODO needed or not, as in does the pkg by default install&enable this unit?
+    exe 'sudo systemctl try-reload-or-restart smartmontools.service'  # apply our conf
 }
 
 
@@ -481,12 +482,13 @@ setup_logind() {
 
     is_f -m 'skipping configuring logind' "$logind_conf" "$file" || return 1
 
-    if ! grep -Fq "$logind_confd" "$logind_conf"; then  # sanity
+    if ! grep -Fq "$logind_confd" "$logind_conf"; then  # sanity; note drop-ins are still read if it's changed
         err "[$logind_confd] is not referenced/mentioned in [$logind_conf]! something's changed?"
-        return 1
     fi
 
     exe "sudo install -m644 -CTD '$file' '$logind_confd/custom.conf'" || { err "installing [$file] failed w/ $?"; return 1; }
+    # logind is Type=notify-reload, so this doesn't affect running sessions (unlike a restart):
+    exe 'sudo systemctl reload systemd-logind.service'
 }
 
 
@@ -7696,8 +7698,8 @@ setup_podman() {
     # > Emulate Docker CLI using podman. Create /etc/containers/nodocker to quiet msg.
     [[ -e /etc/containers/nodocker ]] || exe 'sudo touch /etc/containers/nodocker'
 
-    exe 'systemctl --user enable podman.socket'  # create the podman.sock under $XDG_RUNTIME_DIR;
-                                                 # e.g. required for testcontainers: see https://golang.testcontainers.org/system_requirements/using_podman/#podman-socket-activation
+    exe 'systemctl --user enable --now podman.socket'  # create the podman.sock under $XDG_RUNTIME_DIR;
+                                                       # e.g. required for testcontainers: see https://golang.testcontainers.org/system_requirements/using_podman/#podman-socket-activation
     install_docker_shell_completion
 
     # by default `podman login` stores auth.json in $XDG_RUNTIME_DIR, meaning it's ephemeral;
@@ -8360,10 +8362,8 @@ _sysctl_conf() {
         exe "sudo sed -i --follow-symlinks '/^${property}\s*=/d' '$sysctl_conf'"
     fi
 
-    exe "echo $property = $value | sudo tee -a '$sysctl_conf' > /dev/null"
-
-    # mark our sysctl config has changed:
-    SYSCTL_CHANGED=1
+    exe "echo $property = $value | sudo tee -a '$sysctl_conf' > /dev/null" || return 1
+    exe "sudo sysctl -q -p '$sysctl_conf'"  # apply it right away
 }
 
 # add manpath mapping
@@ -10837,7 +10837,6 @@ is_native || update_clock || exit 1  # needs to be done _after_ check_dependenci
 
 choose_step
 
-[[ "$SYSCTL_CHANGED" == 1 ]] && exe 'sudo sysctl -p --system'
 
 exit 0
 
