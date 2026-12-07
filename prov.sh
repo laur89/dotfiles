@@ -1757,7 +1757,6 @@ setup_dirs() {
             $XDG_DATA_HOME \
             $XDG_DATA_HOME/rlwrap \
             "${ZSH_COMPLETIONS}:R" \
-            '/etc/cryptsetup-keys.d:R' \
             $BASE_DATA_DIR/.calendars \
             $BASE_DATA_DIR/.calendars/work \
             $BASE_DATA_DIR/tmp \
@@ -1783,15 +1782,14 @@ setup_dirs() {
         IFS=: read -r dir opts <<< "$dir"
         [[ "$opts" == *R* ]] && ensure_d -s "$dir" || ensure_d "$dir"
     done
+    ensure_d -s -m700 /etc/cryptsetup-keys.d  # luks keyfiles; TODO: is it used? If not, consider removing.
 
     # create logdir ($CUSTOM_LOGDIR defined in $SHELL_ENVS):
     if [[ -z "$CUSTOM_LOGDIR" ]]; then
         err "[CUSTOM_LOGDIR] env var is undefined. abort."; sleep 5
     elif ! [[ -d "$CUSTOM_LOGDIR" ]]; then
         report "[$CUSTOM_LOGDIR] does not exist, creating..."
-        ensure_d -s "$CUSTOM_LOGDIR"
-        exe "sudo chown root:$USER -- $CUSTOM_LOGDIR"
-        exe "sudo chmod 'u=rwX,g=rwX,o=' -- $CUSTOM_LOGDIR"
+        ensure_d -s -m770 -o "root:$USER" "$CUSTOM_LOGDIR"
     fi
 
     # create our xdg dirs (config read from ~/.config/user-dirs.dirs):
@@ -10503,16 +10501,26 @@ is_d() {
 }
 
 
+# create given dir(s) if missing; existing dirs are left untouched.
+#
+# -s           - use sudo
+# -m mode      - mode of created dir(s), e.g. 700
+# -o own[:grp] - owner (& group) of created dir(s)
+#
+# note -m & -o only apply to the leaf dir; missing parents are created w/ defaults.
 ensure_d() {
-    local opt sudo msg OPTIND d e
+    local opt sudo msg OPTIND d e mode owner group
 
-    while getopts 's' opt; do
+    while getopts 'sm:o:' opt; do
         case "$opt" in
             s) sudo=sudo ;;
+            m) mode="$OPTARG" ;;
+            o) owner="$OPTARG" ;;
             *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
         esac
     done
     shift "$((OPTIND-1))"
+    [[ "$owner" == *:* ]] && group="${owner#*:}"
 
     for d; do
         if ! $sudo test -d "$d"; then
@@ -10522,7 +10530,12 @@ ensure_d() {
             # NOTE: not doing this atm, as we're returning back to default umask AND
             #       it's better to enforce sudo umask via sudoers conf:
             #exe "(${sudo:+umask 2 && sudo }mkdir -p -- '$d')" || e=1
-            exe "${sudo:+sudo }mkdir -p -- '$d'" || e=$?
+            if [[ -n "$mode$owner" ]]; then
+                # install -d sets mode/owner atomically on creation:
+                exe "${sudo:+sudo }install -d ${mode:+-m '$mode' }${owner:+-o '${owner%%:*}' }${group:+-g '$group' }-- '$d'" || e=$?
+            else
+                exe "${sudo:+sudo }mkdir -p -- '$d'" || e=$?
+            fi
         fi
     done
     return ${e:-0}
