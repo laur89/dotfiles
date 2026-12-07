@@ -3393,7 +3393,7 @@ install_ferdium() {  # https://github.com/ferdium/ferdium-app
 # alternative YT client/youtube client
 # also avail as flatpak
 install_freetube() {  # https://github.com/FreeTubeApp/FreeTube
-    install_bin_from_git -N freetube FreeTubeApp/FreeTube 'amd64.AppImage'
+    install_bin_from_git -BN freetube FreeTubeApp/FreeTube 'amd64.AppImage'  # -B, as all their releases are pre-releases (as of Dec '26)
 }
 
 
