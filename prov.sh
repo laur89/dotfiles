@@ -162,7 +162,7 @@ validate_and_init() {
 }
 
 
-# check dependencies required for this installation script
+# check dependencies required for this installation script. some are installed if missing.
 check_dependencies() {
     local dir prog exec_to_pkg
 
@@ -2844,8 +2844,7 @@ _git_forge_api() {
             fi
             # auth is passed as curl config via stdin (-K -) to keep it out of argv, ie /proc/*/cmdline;
             # note including api version is recommended: https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api#not-a-supported-version
-            curl "${CURL_COMMON[@]}" -K - -H 'X-GitHub-Api-Version:2022-11-28' -- "https://api.github.com/repos/$path" \
-                <<< "$auth"
+            curl "${CURL_COMMON[@]}" -K - -H 'X-GitHub-Api-Version:2022-11-28' -- "https://api.github.com/repos/$path" <<< "$auth"
             ;;
         codeberg)
             curl "${CURL_COMMON[@]}" -- "https://codeberg.org/api/v1/repos/$path"
