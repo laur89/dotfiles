@@ -93,7 +93,13 @@ non-standard sources, such as github releases/, and being directly built from so
 
 ## Testing
 
-Three levels, from cheapest to most thorough:
+| test | what it covers | runs |
+|---|---|---|
+| shellcheck | static analysis of the provisioning scripts | CI, on every push; or locally |
+| `test/check-sources.sh` | upstream sources (apt repos & packages, git release assets) still resolve | CI, weekly & on `prov.sh` changes; or locally |
+| `test/vm.sh` + `test/idempotency-check.sh` | full preseeded install, `prov.sh` run & its idempotency | manually only, on the host (needs KVM & our secrets) |
+
+In more detail, from cheapest to most thorough:
 
 1. **shellcheck** — `.github/workflows/shellcheck.yml` lints `prov.sh`,
    `btrfs-setup.sh` & `post-preseed-setup.sh` on every push. Locally:
