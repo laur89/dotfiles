@@ -8904,9 +8904,9 @@ setup_mopidy() {
     is_d -m 'is mopidy installed?' "$mopidy_confdir" || return 1
     is_f -m "won't install it" "$file" || return 1
 
-    exe "sudo install -m644 -C '$file' '$mopidy_confdir'" || { err "installing [$file] failed w/ $?"; return 1; }
-    # when mopidy is ran as a service, the config file needs to be owned by mopidy user:
-    exe "sudo chown mopidy:root $mopidy_confdir/mopidy.conf" || return 1
+    # when mopidy is ran as a service, the config file needs to be readable by mopidy user;
+    # not world-readable, as it contains credentials:
+    exe "sudo install -m640 -o root -g mopidy -C '$file' '$mopidy_confdir'" || { err "installing [$file] failed w/ $?"; return 1; }
 
     exe "sudo systemctl enable --now mopidy"  # note --now flag effectively also starts the service immediately
     exe 'sudo mopidyctl local scan'     # update mopidy library;
