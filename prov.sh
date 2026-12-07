@@ -218,6 +218,7 @@ check_dependencies() {
 
 install_acpi_events() {
     local file dir  acpi_target  acpi_src  tmpfile
+    local -a installed=()
 
     readonly acpi_target='/etc/acpi/events'
     acpi_src=(
@@ -237,18 +238,21 @@ install_acpi_events() {
         is_d -qn "$dir" || continue
         for file in "$dir/"*; do
             [[ -f "$file" ]] || continue  # TODO: how to validate acpi event files? what are the rules?
+            installed+=("$acpi_target/$(basename -- "$file")")
             tmpfile="$TMP_DIR/.acpi_setup-$RANDOM"
             exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
             exe "sudo install -m644 -CT '$tmpfile' '$acpi_target/$(basename -- "$file")'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
         done
     done
 
+    prune_stale_installs -s  acpi-events "${installed[@]}"
     return 0
 }
 
 
 setup_udev() {
     local udev_src udev_target file dir tmpfile
+    local -a installed=()
 
     readonly udev_target='/etc/udev/rules.d'
     udev_src=(
@@ -268,12 +272,14 @@ setup_udev() {
         is_d -qn "$dir" || continue
         for file in "$dir/"*; do
             [[ -s "$file" && "$file" == *.rules ]] || continue  # note we require '.rules' suffix
+            installed+=("$udev_target/$(basename -- "$file")")
             tmpfile="$TMP_DIR/.udev_setup-$RANDOM"
             exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
             exe "sudo install -m644 -CT '$tmpfile' '$udev_target/$(basename -- "$file")'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
         done
     done
 
+    prune_stale_installs -s  udev "${installed[@]}"
     exe "sudo udevadm control --reload-rules"
 
     return 0
@@ -523,6 +529,7 @@ _var_expand_install() {
 # - see failed services:  sudo systemctl --failed
 setup_systemd() {
     local global_sysd_src usr_sysd_src global_sysd_target usr_sysd_target dir i
+    local -a installed_global installed_user  # (attempted) installations, appended to by __process()
 
     readonly global_sysd_target='/etc/systemd/system'  # from https://wiki.debian.org/systemd#Creating_or_altering_services
     readonly usr_sysd_target="$HOME/.config/systemd/user"
@@ -615,6 +622,28 @@ setup_systemd() {
         return 0
     }
 
+    __installed() {
+        [[ -n "$user" ]] && installed_user+=("$1") || installed_global+=("$1")
+    }
+
+    # stops & disables a unit we're about to prune; no-op for drop-ins. complements
+    # __clean_links_and_enable(), which only handles units still in our repo:
+    __disable_stale() {  # usage: __disable_stale [--user] /path/to/unit/or/dropin
+        local user sudo=sudo unit links
+        [[ "$1" == --user ]] && { user=--user; unset sudo; shift; }
+        [[ "$1" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]] || return 0
+        unit="${1##*/}"
+
+        if [[ "$unit" == *@.* ]]; then
+            # a template can't be stopped itself, only its (running) instances:
+            $sudo systemctl $user stop -- "${unit/@./@*.}"
+            # instances' enable-links, as found by __unit_links (also used by __clean_links_and_enable):
+            mapfile -d '' links < <(__unit_links "$unit" "${1%/*}")
+            (( ${#links[@]} )) && $sudo rm -f -- "${links[@]}"
+        fi
+        $sudo systemctl $user disable --now -- "$unit"
+    }
+
     __process() {
         local user sudo dir tdir node unit t f
 
@@ -630,12 +659,14 @@ setup_systemd() {
             # as of '25 they are (ctrl+f following line in above page): ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice", or ".scope".
             # note .device & .scope should not be allowed
             if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then
+                __installed "$tdir/$unit"
                 __var_expand_move $sudo "$node" "$tdir/$unit" || continue
                 __clean_links_and_enable $user "$unit" "$tdir"
             elif [[ "$node" == *.d ]] && is_d -nq "$node"; then
                 t="$tdir/$unit"
                 for f in "$node/"*; do
                     [[ "$f" == *.conf ]] && is_f -n "$f" || continue  # note we require certain suffix
+                    __installed "$t/$(basename -- "$f")"
                     ensure_d $sudo "$t" || continue
                     __var_expand_move $sudo "$f" "$t/$(basename -- "$f")" || continue  # or  ${f##*/}
                 done
@@ -647,6 +678,7 @@ setup_systemd() {
     for dir in "${global_sysd_src[@]}"; do
         __process "$dir" "$global_sysd_target" || continue
     done
+    prune_stale_installs -s -c __disable_stale  systemd-global "${installed_global[@]}"
 
     # user systemd files:
     #
@@ -663,6 +695,7 @@ setup_systemd() {
     for dir in "${usr_sysd_src[@]}"; do
         __process --user "$dir" "$usr_sysd_target" || continue
     done
+    prune_stale_installs -c '__disable_stale --user'  systemd-user "${installed_user[@]}"
 
     # enable our dbus proxy instances:
     for i in notify signal copyq; do
@@ -10498,6 +10531,54 @@ is_d() {
         fi
     done
     return ${e:-0}
+}
+
+
+# remove files we installed on a previous run that no longer have a source, e.g. as
+# they were removed or renamed (e.g. to *.disabled) in our repo. installed paths are
+# recorded in a per-step manifest; paths that never got into a manifest are never touched.
+#
+# note callers should pass all the paths they _attempted_ to install, not only the
+# successful ones, so a transient install failure doesn't get the old file removed.
+#
+# -s       - use sudo
+# -c cmd   - command executed w/ each stale path as its last arg before its removal,
+#            e.g. to disable a systemd unit; its failure doesn't prevent removal
+# $1       - manifest name, e.g. 'udev'
+# $2...    - paths installed (or attempted) on this run
+prune_stale_installs() {
+    local opt OPTIND sudo cmd name manifest p
+
+    while getopts 'sc:' opt; do
+        case "$opt" in
+            s) sudo=sudo ;;
+            c) cmd="$OPTARG" ;;
+            *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
+        esac
+    done
+    shift "$((OPTIND-1))"
+
+    name="$1"; shift
+    manifest="${XDG_STATE_HOME:-$HOME/.local/state}/prov/manifests/$name"
+    # sanity, e.g. if sources went missing, we don't want to wipe all that was installed:
+    (( $# )) || { err "nothing installed for [$name], not pruning stale files"; return 1; }
+
+    if [[ -s "$manifest" ]]; then
+        while IFS= read -r p; do
+            [[ -n "$p" ]] && ! list_contains "$p" "$@" || continue
+            $sudo test -e "$p" || continue
+            report "[$p] no longer has a source, removing it..."
+            [[ -n "$cmd" ]] && exe "$cmd '$p'"
+            exe "${sudo:+sudo }rm -f -- '$p'" || continue
+            # remove now-empty systemd drop-in dir:
+            if [[ "${p%/*}" == *.@(service|socket|timer|path|mount|automount|swap|target|slice).d ]]; then
+                exe -c 0,1 "${sudo:+sudo }rmdir --ignore-fail-on-non-empty -- '${p%/*}' 2>/dev/null"
+            fi
+        done < "$manifest"
+    fi
+
+    ensure_d "${manifest%/*}" || return 1
+    printf '%s\n' "$@" >| "$manifest"
 }
 
 
