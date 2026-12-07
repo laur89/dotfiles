@@ -8402,10 +8402,15 @@ setup_tcpdump() {
     [[ -x "$tcpd" ]] || { err "[$tcpd] exec does not exist"; return 1; }
 
     add_to_group  tcpdump
-    exe "sudo chown root:tcpdump $tcpd" || return 1
-    exe "sudo chmod 0750 $tcpd" || return 1
-    exe "sudo setcap 'CAP_NET_RAW+eip' $tcpd" || return 1
-    #exe "sudo setcap cap_net_raw,cap_net_admin=eip $tcpd" || return 1
+    # statoverride registers our owner & perms w/ dpkg, so they're also applied on
+    # pkg upgrades, unlike plain chown/chmod; exits w/ 2 if override already exists:
+    exe -c 0,2 "sudo dpkg-statoverride --update --add root tcpdump 0750 $tcpd" || return 1
+
+    # file capabilities aren't covered by statoverride, and an upgrade replaces the
+    # binary, dropping them; hence the apt hook re-applying them:
+    exe "sudo setcap cap_net_raw=ep $tcpd" || return 1
+    exe "printf '%s\\n' 'DPkg::Post-Invoke { \"if [ -x $tcpd ] && ! getcap $tcpd | grep -q cap_net_raw; then setcap cap_net_raw=ep $tcpd; fi\"; };' \
+        | sudo tee /etc/apt/apt.conf.d/80tcpdump-caps > /dev/null" || return 1
 }
 
 
