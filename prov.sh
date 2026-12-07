@@ -5707,9 +5707,10 @@ build_i3lock() {
     exe "git -C '$tmpdir' tag -f 'git-$(git -C '$tmpdir' rev-parse --short HEAD)'" || return 1
 
     report 'building i3lock...'
-    mkpushd "$tmpdir/build" || return 1  # as per project's build.sh, build needs to be done from a subdir
-    build_deb  i3lock-color "${deps[@]}" || { err "build_deb() for i3lock-color failed"; popd; return 1; }
-    exe 'sudo dpkg -i ./i3lock-color_*.deb' || { err "installing i3lock-color failed"; popd; return 1; }
+    # as per project's build.sh, configure is ran from a build/ subdir, w/ --disable-sanitizers:
+    build_deb -C "$tmpdir" -D '--builddirectory=build' -X '--disable-sanitizers' i3lock-color "${deps[@]}" \
+        || { err "build_deb() for i3lock-color failed"; return 1; }
+    exe "sudo dpkg -i $tmpdir/i3lock-color_*.deb" || { err "installing i3lock-color failed"; return 1; }
 
     # old, checkinstall-compliant logic:
     ## compile & install:
@@ -5718,7 +5719,6 @@ build_i3lock() {
     #exe 'make' || return 1
     #create_deb_install_and_store i3lock
 
-    exe popd
     exe "sudo rm -rf -- '$tmpdir'"
 
     add_to_dl_log  i3lock-color "$ver"
@@ -6186,9 +6186,8 @@ build_polybar() {
     #create_deb_install_and_store polybar  # TODO: note still using checkinstall
     #exe popd; exe popd
     # } build_deb way: {
-    # note requires removal of [override_dh_auto_configure:]  block in debian/rules:
     deps=(clang build-essential git cmake cmake-data pkg-config python3-sphinx python3-packaging libuv1-dev libcairo2-dev libxcb1-dev libxcb-util0-dev libxcb-randr0-dev libxcb-composite0-dev python3-xcbgen xcb-proto libxcb-image0-dev libxcb-ewmh-dev libxcb-icccm4-dev)
-    report 'building i3lock...'
+    report 'building polybar...'
     build_deb -C "$dir" polybar "${deps[@]}" || { err "build_deb() for polybar failed"; return 1; }
     exe "sudo dpkg -i $dir/polybar_*.deb" || { err "installing polybar failed"; return 1; }
     dl_log_commit "$dir"
@@ -6218,15 +6217,16 @@ build_polybar() {
 #   - example of similar stuff this function does
 # - https://optimizedbyotto.com/post/debian-packaging-from-git/
 build_deb() {
-    local opt pkg_name configure_extra build_deps dh_extra d OPTIND
+    local opt pkg_name configure_extra build_deps dh_extra d ver OPTIND
 
     d='.'
-    while getopts 'C:D:X:' opt; do
+    ver='0.0.1-0~testing0'  # default; note dpkg treats any upstream release as newer
+    while getopts 'C:D:X:V:' opt; do
         case "$opt" in
             C) d="${OPTARG%%+(/)}" ;;  # remove trailing slash(es)
-            #B) readonly build_deps="$OPTARG" ;;
-            D) readonly dh_extra="$OPTARG" ;;
-            X) readonly configure_extra="$OPTARG" ;;
+            D) readonly dh_extra="$OPTARG" ;;  # extra args for dh, e.g. '--buildsystem=cmake' or '--builddirectory=build'
+            X) readonly configure_extra="$OPTARG" ;;  # extra args for the project's configure step
+            V) ver="$OPTARG" ;;  # package version
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
@@ -6237,18 +6237,19 @@ build_deb() {
 
     is_d -m "cannot build-install [$pkg_name]" "$d" || return 1
     if ! [[ -d "$d/debian" ]]; then
+        [[ -z "$pkg_name" ]] && { err "[$d] has no debian/ dir, package name needs to be given to generate it"; return 1; }
         report "[$d/debian/] dir doesn't exist, generating scaffolding..."
         ensure_d "$d/debian" || return 1
 
-        # create changelog:
+        # create changelog; note it defines the package version:
         # - see also `dch --create`
-        echo "$pkg_name (0.0-0) UNRELEASED; urgency=medium
+        echo "$pkg_name ($ver) UNRELEASED; urgency=medium
 
-  * New upstream release
+  * custom build
 
  -- la.packager.eu <la@packager.eu>  $(date --rfc-email)
 " >| "$d/debian/changelog" || return 1
-        # OR use dhc:  $ dch --create -v 0.0-0 --package $pkg_name
+        # OR use dhc:  $ dch --create -v "$ver" --package $pkg_name
 
         # create control:
         echo "Source: $pkg_name
@@ -6282,20 +6283,20 @@ Description: custom-built $pkg_name package
 	#dh_gencontrol -- -v$(PACKAGEVERSION)' >| debian/rules || return 1
         printf '#!/usr/bin/make -f
 
-#DISTRIBUTION = $(shell sed -n "s/^VERSION_CODENAME=//p" /etc/os-release)
-#DISTRIBUTION = $(shell grep -Po "^PRETTY_NAME=.*Linux\s+\K.*(?=\\")" /etc/os-release)
-DISTRIBUTION = testing
-VERSION = 0.0.1
-PACKAGEVERSION = $(VERSION)-0~$(DISTRIBUTION)0
-
 %%:
 	dh $@%s
 
 override_dh_auto_test:
+' "${dh_extra:+ $dh_extra}" >| "$d/debian/rules" || return 1
+
+        # configure override only when needed, as e.g. cmake & meson fail on unknown args:
+        if [[ -n "$configure_extra" ]]; then
+            printf '
 override_dh_auto_configure:
-	dh_auto_configure -- %s --disable-sanitizers
-override_dh_gencontrol:
-	dh_gencontrol -- -v$(PACKAGEVERSION)' "${dh_extra:+ $dh_extra}" "$configure_extra" >| "$d/debian/rules" || return 1
+	dh_auto_configure%s -- %s
+' "${dh_extra:+ $dh_extra}" "$configure_extra" >> "$d/debian/rules" || return 1
+        fi
+        chmod +x "$d/debian/rules" || return 1
     fi
 
     # - note built .deb will end up in $d/
