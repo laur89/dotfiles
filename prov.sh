@@ -3,7 +3,9 @@
 # shellcheck disable=SC2329
 # - SC2164: pushd/popd are our own silenced wrappers & only used in paths that return anyway; guard any plain cd!
 # - SC2043: single-item loops are intentional, as placeholders for adding more items
-# shellcheck disable=SC2164,SC2043
+# - SC2155: `local x="$(cmd)"` masking cmd's exit code is only a problem if it's checked,
+#           e.g. `local x="$(cmd)" || return 1`; declare & assign separately in those cases!
+# shellcheck disable=SC2164,SC2043,SC2155
 #
 # base version taken from https://github.com/rastasheep/dotfiles/blob/master/script/bootstrap
 #
@@ -855,8 +857,7 @@ setup_hosts() {
     readonly tmpfile="$TMP_DIR/hosts.head-$RANDOM"
 
     _extract_current_hostname_line() {
-        local current
-        current="$(grep -E '^127\.0\.1\.1\s+' "$1")"
+        local current="$(grep -E '^127\.0\.1\.1\s+' "$1")"
         if ! is_single "$current"; then
             err "[$1] contained either more or less than 1 line(s) containing our hostname. check manually."
             return 1
@@ -982,7 +983,7 @@ backup_original_and_copy_file() {
     readonly file="$1"          # full path of the file to be copied
     readonly dest_dir="${2%/}"  # full path of the destination directory to copy to
 
-    filename="$(basename -- "$file")"; readonly filename
+    readonly filename="$(basename -- "$file")"
 
     $sudo test -d "$dest_dir" || { err "second arg [$dest_dir] was not a dir"; return 1; }
     [[ "$dest_dir" == *.d ]] && err "sure we want to be backing up in [$dest_dir]?"  # sanity
@@ -2116,8 +2117,7 @@ setup_mok() {
         report "[$target_dir] not empty, assuming MOK keys already created; testing key enrollment..."
         # TODO: mokutil here exits w/ 1 on success, so cannot use w/ pipefail:
         #sudo mokutil --test-key "$cert_file" | grep -q 'is already enrolled' || { err "[$cert_file] not enrolled, verify MOK!"; return 1; }
-        local i
-        i="$(sudo mokutil --test-key "$cert_file")"
+        local i="$(sudo mokutil --test-key "$cert_file")"
         grep -qF 'is already enrolled' <<< "$i" && return 0
         err "[$cert_file] not enrolled, verify MOK!"
         return 1
@@ -3619,8 +3619,7 @@ install_file() {
     }
 
     _owner_perms() {
-        local f
-        f="$target/$(basename -- "$file")"
+        local f="$target/$(basename -- "$file")"
         [[ -z "$owner" ]] || exe "sudo chown -R -- '$owner' '$f'" || return 1
         [[ -z "$perms" ]] || exe "sudo chmod -R -- '$perms' '$f'" || return 1
     }
@@ -9450,8 +9449,7 @@ exe() {
     done
     shift "$((OPTIND-1))"
 
-    cmd="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1")"  # trim leading-trailing whitespace
-    readonly cmd
+    readonly cmd="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1")"  # trim leading-trailing whitespace
 
     [[ -z "$silent" ]] && >&2 echo -e "${COLORS[GREEN]}-->${COLORS[OFF]} exe [${COLORS[YELLOW]}${cmd}${COLORS[OFF]}]"
     # TODO: collect and log command execution stderr?
@@ -10422,8 +10420,7 @@ rgxesc() {
 #
 # @returns {bool}  true, if passed string is non-empty, and on a single line.
 is_single() {
-    local s
-    s="$(tr -d '[:blank:]' <<< "$*")"  # make sure not to strip newlines!
+    local s="$(tr -d '[:blank:]' <<< "$*")"  # make sure not to strip newlines!
     #[[ -n "$s" && "$(wc -l <<< "$s")" -eq 1 ]]
     [[ -n "$s" && "$s" != *$'\n'* ]]
 }
