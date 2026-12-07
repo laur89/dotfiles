@@ -5643,10 +5643,39 @@ install_keepassxc() {
 }
 
 
+# replicates upstream's install.sh (its non-build path) instead of running it, so
+# we get release age gating & checksum verification, and run no remote script as-is.
+# note upstream script additionally offers to upgrade obsolete configs & to start
+# the unlock service for the current session.
 install_keepassxc_unlock() {  # https://github.com/sumwale/keepassxc-unlock
-    is_noninteractive && { err "do not exec ${FUNCNAME[0]}() in non-interactive mode"; return 1; }
-    install_block  tpm2-tools  # provides TPM apis
-    install_from_url_shell  kpxc-unlock 'https://raw.githubusercontent.com/sumwale/keepassxc-unlock/refs/heads/main/install.sh'
+    local f tmpdir i t
+
+    install_block  tpm2-tools || return 1  # provides TPM apis
+    f="$(fetch_release_from_git -U sumwale/keepassxc-unlock 'keepassxc-unlock-x86_64.tar.xz')" || return $?
+    tmpdir="$(mkt kpxc-unlock)" || return 1
+    exe "tar -C '$tmpdir' -xJf '$f'" || return 1
+
+    # strip the arch suffix from executables (symlinks to a single multi-call binary):
+    for i in "$tmpdir/"*-x86_64-static; do
+        if [[ -L "$i" ]]; then
+            t="$(readlink -- "$i")"
+            ln -s -- "${t%-x86_64-static}" "${i%-x86_64-static}" && rm -- "$i"
+        else
+            mv -- "$i" "${i%-x86_64-static}" && chmod 755 "${i%-x86_64-static}"
+        fi || { err "renaming [$i] failed"; return 1; }
+    done
+
+    exe -c 0,5 'sudo systemctl stop keepassxc-login-monitor.service'  # 5: unit not loaded, ie first install
+    exe "sudo install -C -m0644 -o root -g root -t /etc/systemd/system '$tmpdir/'*.service" || return 1
+    for i in "$tmpdir/"keepassxc-*; do
+        [[ "$i" == *.service ]] && continue
+        exe "sudo rm -f -- '/usr/local/sbin/${i##*/}' && sudo cp -d --preserve=mode,timestamps -- '$i' /usr/local/sbin/" || return 1
+    done
+    exe 'sudo systemctl daemon-reload' || return 1
+    exe 'sudo systemctl enable --now keepassxc-login-monitor.service' || return 1
+
+    dl_log_commit "$f"
+    report "to register KeePassXC databases for auto-unlock, run [sudo keepassxc-unlock-setup]"
 }
 
 
@@ -8928,6 +8957,29 @@ install_anything_sync() {
 }
 
 
+# replicates upstream's installers/install.sh instead of running it, so we get
+# release age gating, and run no remote script as-is. note manifest is generated
+# here, as it's static apart from the messenger path.
+install_tridactyl_native_messenger() {  # https://github.com/tridactyl/native_messenger
+    local data_d manifest_d
+
+    data_d="${XDG_DATA_HOME:-$HOME/.local/share}/tridactyl"
+    # TODO: move to $XDG_CONFIG_HOME/mozilla/native-messaging-hosts once firefox supports it, see
+    #       https://bugzilla.mozilla.org/show_bug.cgi?id=2005167 (part of xdg-basedir bug 259356)
+    manifest_d="$HOME/.mozilla/native-messaging-hosts"
+    ensure_d "$data_d" "$manifest_d" || return 1
+
+    install_bin_from_git -A -N native_main -d "$data_d" -O "$USER:$USER" -P 755 tridactyl/native_messenger 'native_main-Linux'
+    jq -n --arg path "$data_d/native_main" '{
+        name: "tridactyl",
+        description: "Tridactyl native command handler",
+        path: $path,
+        type: "stdio",
+        allowed_extensions: ["tridactyl.vim@cmcaine.co.uk", "tridactyl.vim.betas@cmcaine.co.uk", "tridactyl.vim.betas.nonewtab@cmcaine.co.uk"]
+    }' >| "$manifest_d/tridactyl.json" || { err "writing tridactyl native messaging manifest failed"; return 1; }
+}
+
+
 # ff & extension configs/customisation
 # TODO: conf_dir does not exist during initial full install!
 # TODO: consider https://github.com/yokoffing/Betterfox  <-- real cool!
@@ -8951,7 +9003,7 @@ setup_firefox() {
     #                                      https://github.com/tridactyl/native_messenger
     # TODO: do we want this? increases attack surface?
     # TODO 2: does ff in flatpak even support this? note native messaging portal is not working in flatpak as of '25: https://github.com/flatpak/xdg-desktop-portal/issues/655
-    exe 'curl -fsSL https://raw.githubusercontent.com/tridactyl/native_messenger/master/installers/install.sh -o /tmp/trinativeinstall.sh && sh /tmp/trinativeinstall.sh master'  # 'master' refers to git ref/tag; can also remove that arg, so latest tag is installed instead.
+    install_tridactyl_native_messenger
     install_anything_sync
 
     return # TODO !!!! verify below and remove this line
