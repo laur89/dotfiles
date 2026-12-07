@@ -4559,9 +4559,9 @@ install_aider() {
 
 
 # desktop GUI for aider
-install_aider_desk() {  # https://github.com/hotovo/aider-desk
-    #install_from_git  hotovo/aider-desk '_amd64.deb'
-    install_bin_from_git -N aider-desk hotovo/aider-desk .AppImage
+install_aider_desk() {  # https://github.com/magiksoft/aider-desk
+    #install_from_git  magiksoft/aider-desk '_amd64.deb'
+    install_bin_from_git -N aider-desk magiksoft/aider-desk '-x86_64.AppImage'
 }
 
 
