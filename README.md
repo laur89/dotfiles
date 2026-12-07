@@ -91,6 +91,48 @@ It provides maintenance/management options, such as
 This mode is to be ran periodically to build/install software; note it also includes
 non-standard sources, such as github releases/, and being directly built from source.
 
+## Testing
+
+Three levels, from cheapest to most thorough:
+
+1. **shellcheck** — `.github/workflows/shellcheck.yml` lints `prov.sh`,
+   `btrfs-setup.sh` & `post-preseed-setup.sh` on every push. Locally:
+   `shellcheck -S warning prov.sh`
+2. **source drift check** — `test/check-sources.sh` verifies, without installing
+   anything, that third-party apt repos & keys still set up, every apt package
+   has an installation candidate (w/ our sources & pinning), and every git
+   release asset pattern resolves to a single asset. Runs in GitHub Actions weekly
+   & on `prov.sh` changes (`.github/workflows/check-sources.yml`); to run locally
+   (needs podman or docker; checks run in a throwaway `debian:testing` container):
+
+   ```sh
+   test/check-sources.sh            # all checks
+   test/check-sources.sh git        # only git releases; or 'apt'
+   ```
+
+   GitHub API token is taken from `$GITHUB_TOKEN`, netrc, or `gh auth token`, in
+   that order; without one the API rate-limit runs out midway.
+   `GIT_RLS_MIN_AGE_DAYS` env var is passed through.
+3. **full install in a VM** — `test/vm.sh` runs an unattended install of Debian
+   testing in a local QEMU/KVM VM using `preseed-lvm-crypt-btrfs.cfg`, serving it,
+   `btrfs-setup.sh`, `post-preseed-setup.sh` & `prov.sh` from the working tree (so
+   uncommitted changes are what's tested). Ran manually on the host, as `prov.sh`
+   needs our secrets.
+   Requires `/dev/kvm` access, `qemu-system-x86`, `qemu-utils`, `ovmf`, `xorriso`,
+   `python3`, `curl`, and `/data/scripts/preseed-expand-vars.sh` from the chezmoi repo.
+
+   ```sh
+   test/vm.sh install     # fetch netinst iso, install, snapshot result as 'installed'
+   test/vm.sh run         # boot it; -u vid:pid passes e.g. the LUKS usb through
+   # in the VM, log in w/ the printed credentials, then:
+   ./prov.sh -F personal
+   ./idempotency-check.sh -U personal   # re-runs prov.sh, diffs system state before/after
+   test/vm.sh reset       # back to the fresh 'installed' snapshot
+   ```
+
+   `test/vm.sh prepare` only renders the preseed & assembles the served files,
+   useful for inspecting them. See `test/vm.sh` header for all options.
+
 ## Manual partitioning
 
 Note our main `preseed.cfg` entails manual partitioning, as we [cannot preseed
