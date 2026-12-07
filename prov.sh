@@ -5630,7 +5630,8 @@ build_and_install_keepassxc_TODO_container_edition() {
 #   - https://github.com/hargoniX/keepassxc-proxy-client
 #   - https://github.com/hrehfeld/python-keepassxc-browser
 install_keepassxc() {
-    install_bin_from_git -N keepassxc keepassxreboot/keepassxc 'x86_64.AppImage'
+    # -L, as they occasionally publish respun AppImages w/in the same release, e.g. KeePassXC-2.8.0-1-x86_64.AppImage next to KeePassXC-2.8.0-x86_64.AppImage
+    install_bin_from_git -LN keepassxc keepassxreboot/keepassxc 'x86_64.AppImage'
 }
 
 
