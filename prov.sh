@@ -2810,7 +2810,7 @@ fetch_release_from_git() {
     is_valid_url "$dl_url" || { err "resolved url for ${id} is improper: [$dl_url]; aborting"; return 1; }
     [[ -z "$skipadd" ]] && is_installed "$dl_url" "$id" && return 2  # bail fast if already installed
 
-    if [[ "$ver" == latest ]] && [[ "$GIT_RLS_MIN_AGE_DAYS" -gt 0 ]]; then
+    if [[ "$ver" == latest && "$GIT_RLS_MIN_AGE_DAYS" -gt 0 ]]; then
         json="$(_git_aged_release "$forge" "$1" "$selector" "$json" "${skipadd:-$id}")"
         e=$?
         [[ "$e" -ne 0 ]] && return "$e"
@@ -3232,7 +3232,7 @@ extract_tarball() {
     fi
 
     is_f "$file" || return 1
-    [[ -n "$file_filter" || -n "$name_filter" ]] && [[ "$dir_only" == 1 ]] && { err "[fnD] options are mutually exclusive"; return 1; }
+    [[ ( -n "$file_filter" || -n "$name_filter" ) && "$dir_only" == 1 ]] && { err "[fnD] options are mutually exclusive"; return 1; }
     is_archive "$file" || { err "[$file] is not an archive, cannot decompress"; return 1; }
 
     if [[ "$standalone" != 1 ]]; then
@@ -7748,7 +7748,7 @@ choose_step() {
        esac
     fi
 
-    if [[ "$BOOTSTRAP_LAUNCHER_TAG" != Y ]] && [[ "$MODE" -eq 1 || "$LOGGING_LVL" -ge 20 ]] && cmd_avail script; then
+    if [[ "$BOOTSTRAP_LAUNCHER_TAG" != Y && ( "$MODE" -eq 1 || "$LOGGING_LVL" -ge 20 ) ]] && cmd_avail script; then
         report "restarting logic via [script] to capture terminal output; sudo passwd will be asked again..."
         sleep 3
         #report "running [script --flush --quiet --return --log-out '$SCRIPT_LOG' --command 'BOOTSTRAP_LAUNCHER_TAG=Y MODE=$MODE $0 ${ORIG_OPTS[*]}']"
@@ -9993,7 +9993,7 @@ is_same() {
             else
                 err "only dirs and files supported"; return 1
             fi
-        elif [[ "$t" == f && ! -f "$n" ]] || [[ "$t" == d && ! -d "$n" ]]; then
+        elif [[ ( "$t" == f && ! -f "$n" ) || ( "$t" == d && ! -d "$n" ) ]]; then
             err "all passed nodes need to be of same type"
             return 1
         fi
