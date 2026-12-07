@@ -13,7 +13,7 @@
 # podman/docker; CI runs this w/ --in-container from within a container job.
 #
 # GitHub API requests are authenticated w/ $GITHUB_TOKEN; locally it's
-# resolved from netrc, same as prov.sh does.
+# resolved from netrc (same as prov.sh does), falling back to `gh auth token`.
 #
 # usage: check-sources.sh [--in-container] [apt] [git]   (default: all checks)
 
@@ -37,6 +37,10 @@ run_in_container() {
     if [[ -z "$GITHUB_TOKEN" ]] && command -v getnetrc >/dev/null; then
         GITHUB_TOKEN="$(getnetrc curl@ghapi.com)" && GITHUB_TOKEN="${GITHUB_TOKEN#*:}"  # netrc entry is in user:token form
     fi
+    if [[ -z "$GITHUB_TOKEN" ]] && command -v gh >/dev/null; then
+        GITHUB_TOKEN="$(gh auth token 2>/dev/null)"
+    fi
+    [[ -z "$GITHUB_TOKEN" ]] && echo "WARN: no GitHub token found, API requests are rate-limited" >&2
     export GITHUB_TOKEN
 
     "$engine" pull -q "$IMAGE" >/dev/null || echo "WARN: pulling [$IMAGE] failed, going w/ cached one" >&2
