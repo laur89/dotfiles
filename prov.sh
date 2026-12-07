@@ -8478,8 +8478,11 @@ verify_nsswitch() {
 
     conf='/etc/nsswitch.conf'
     # current line taken from 'example' section of
-    # https://manpages.debian.org/unstable/libnss-myhostname/nss-myhostname.8.en.html :
-    target='hosts:          mymachines resolve [!UNAVAIL=return] files myhostname dns'
+    # https://manpages.debian.org/unstable/libnss-myhostname/nss-myhostname.8.en.html ,
+    # minus its leading 'mymachines': that resolves names of local containers registered
+    # w/ systemd-machined (e.g. systemd-nspawn, machinectl), which we don't use; it'd also
+    # require the libnss-mymachines pkg.
+    target='hosts:          resolve [!UNAVAIL=return] files myhostname dns'
 
     if ! grep -qFx "$target" "$conf"; then
         err "[$conf] hosts: line needs fixing!!!"
