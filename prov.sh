@@ -41,7 +41,9 @@ readonly SHELL_ENVS="$HOME/.config/shell/env_vars"       # location of our shell
 # TODO: sure we don't want ot use /usr/share/zsh/vendor-completions for zsh?
 readonly ZSH_COMPLETIONS='/usr/local/share/zsh/site-functions'  # as per https://unix.stackexchange.com/a/607810/47501
 readonly APT_KEY_DIR='/usr/local/share/keyrings'  # dir where per-application apt keys will be stored in
-readonly SERVER_IP='10.42.21.10'             # default server address; likely to be an address in our LAN
+readonly PRIVATE_ENV="$HOME/.config/prov/site.env"  # private per-site values (e.g. LAN addresses, SSIDs) kept out of this public repo; deployed via chezmoi
+SERVER_IP=''                                 # default server address in our LAN; defined in $PRIVATE_ENV
+NM_DNS_CONNECTIONS=()                        # NetworkManager connections to configure our DNS for; defined in $PRIVATE_ENV
 readonly NFS_SERVER_SHARE='/data'            # default node to share over NFS
 readonly SSH_SERVER_SHARE='/data'            # default node to share over SSH
 
@@ -2160,6 +2162,9 @@ source_shell_conf() {
             done
         fi
     fi
+    # shellcheck disable=SC1090
+    [[ -s "$PRIVATE_ENV" ]] && source "$PRIVATE_ENV"
+
     # skip common funs import - we don't need 'em, and might cause conflicts:
     #[[ -r "$HOME/.config/shell/funcs.sh" ]] && source "$HOME/.config/shell/funcs.sh"
 
@@ -8491,11 +8496,12 @@ enable_network_manager() {
 
     # configure per-connection DNS:
     _configure_con_dns() {
-        local network_names i
+        local i
 
-        network_names=(wifibox wifibox5g home-dock)  # networks to configure DNS for; for wifi this will likely be the SSID unless changed
+        [[ -n "$SERVER_IP" && "${#NM_DNS_CONNECTIONS[@]}" -gt 0 ]] \
+            || { err "SERVER_IP and/or NM_DNS_CONNECTIONS not defined in [$PRIVATE_ENV], skipping per-connection DNS config"; return 1; }
         check_progs_installed  nmcli || return 1
-        for i in "${network_names[@]}"; do
+        for i in "${NM_DNS_CONNECTIONS[@]}"; do
             if nmcli -f NAME connection show | grep -qFw "$i"; then  # verify connection has been set up/exists
                 exe "nmcli con mod $i ipv4.dns '$SERVER_IP  1.1.1.1  8.8.8.8'" || err "dns addition for connection [$i] failed w/ $?"
                 exe "nmcli con mod $i ipv4.ignore-auto-dns yes" || err "setting dns ignore-auto-dns for connection [$i] failed w/ $?"
