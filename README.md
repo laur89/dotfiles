@@ -393,4 +393,10 @@ For GUI dconf editor install `dconf-editor` pkg.
       - excellent i3 config, i3 companion scripts, accompanying blog post,
         xsecureconfig / xss-lock scripts
 1. look into [HTTP Boot](https://www.debian.org/releases/trixie/release-notes/whats-new.en.html#http-boot-support) - UEFI functionality to boot .iso from network
+1. decide how to give `test/check-sources.sh` a GitHub token when ran from a
+   sandboxed agent: it currently falls back to `gh auth token`, i.e. a classic
+   token w/ write access to all our repos. A fine-grained read-only "public
+   repositories" token would suffice for it, but can't replace the classic one,
+   as that also needs access to a 3rd party org; so possibly a separate token
+   just for the sandbox.
 
