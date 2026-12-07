@@ -15,7 +15,9 @@
 Enabled: yes
 Types: deb deb-src
 URIs: https://deb.debian.org/debian
-Suites: testing testing-updates stable oldstable unstable experimental
+# note no 'testing-updates': per DebianTesting wiki, *-updates suites are stable-specific
+# (a=testing-updates wouldn't match our a=testing pin either)
+Suites: testing stable oldstable unstable experimental
 Components: main contrib non-free non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 

@@ -51,12 +51,16 @@
 # the package will not be upgraded again unless this command is given again.
 # }
 
+# same as testing; note 1000+ would allow downgrading pkgs we've taken from unstable.
+# (per DebianTesting wiki the testing security suite is usually empty anyway)
 Package: *
 Pin: release l=Debian-Security
-Pin-Priority: 1000
+Pin-Priority: 990
 
 # from https://support.mozilla.org/en-US/kb/install-firefox-linux#w_install-firefox-deb-package-for-debian-based-distributions-recommended
-Package: *
+# note upstream instructions pin [Package: *], but we limit it to firefox pkgs, so
+# a 3rd party repo cannot replace/downgrade any other (same-named) pkg:
+Package: firefox*
 Pin: origin packages.mozilla.org
 Pin-Priority: 1000
 

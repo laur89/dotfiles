@@ -917,6 +917,18 @@ setup_apt_dpkg() {
         exe "sudo install -m644 -C '$file' '$apt_dir/sources.list.d'" || { err "installing [$file] failed w/ $?"; return 1; }
     done
 
+    # debian installer writes its own entries into sources.list; next to our debian.sources
+    # they'd be duplicates (apt warns about targets configured multiple times), so move it
+    # aside, but only if all its active entries point to debian's own repos:
+    file="$apt_dir/sources.list"
+    if [[ -s "$apt_dir/sources.list.d/debian.sources" ]] && grep -Eq '^\s*deb(-src)?\s' "$file" 2>/dev/null; then
+        if grep -E '^\s*deb(-src)?\s' "$file" | grep -Evq '\s(https?|mirror\+[a-z]+)://([a-z0-9.-]+\.)?debian\.org/'; then
+            err "[$file] has active non-debian.org entries; not moving it aside, review it manually"
+        else
+            exe "sudo mv -- '$file' '${file}.bak'" || { err "moving [$file] aside failed w/ $?"; return 1; }
+        fi
+    fi
+
     for file in \
             02periodic \
                 ; do
