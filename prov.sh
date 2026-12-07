@@ -1213,9 +1213,11 @@ _install_nfs_client_stationary() {
         list_contains "${server_ip}${nfs_share}" "${mounted_shares[@]}" && { report "selected [${server_ip}:${nfs_share}] has already been used for previous definition"; continue; }
         [[ "$nfs_share" != /* ]] && { err "remote share needs to be defined as full path."; continue; }
 
+        # note no timeo/rsize/wsize: those were NFSv2/UDP-era values, kernel defaults/negotiation are better;
+        # default 'hard' is intentional for stationary hosts, as 'soft' risks silent data corruption on rw mounts (see nfs(5)):
         if ! grep -q "${server_ip}:${nfs_share}.*${mountpoint}" "$fstab"; then
             report "adding [${server_ip}:$nfs_share] mounting to [$mountpoint] in $fstab"
-            exe "echo ${server_ip}:${nfs_share} ${mountpoint} nfs noauto,x-systemd.automount,x-systemd.mount-timeout=10,_netdev,x-systemd.device-timeout=10,timeo=14,rsize=8192,wsize=8192,x-systemd.idle-timeout=1min 0 0 \
+            exe "echo ${server_ip}:${nfs_share} ${mountpoint} nfs noauto,x-systemd.automount,x-systemd.mount-timeout=10,_netdev,x-systemd.device-timeout=10,x-systemd.idle-timeout=1min,nosuid,nodev 0 0 \
                     | sudo tee -a $fstab > /dev/null"
             changed=1
         else
@@ -1392,8 +1394,10 @@ install_sshfs() {
 
         if ! grep -Eq "${remote_user}@${server_ip}:${ssh_share}.*${mountpoint}" "$fstab"; then
             report "adding [${server_ip}:$ssh_share] mounting to [$mountpoint] in $fstab..."
-            # TODO: you might want to add 'default_permissions,uid=USER_ID_N,gid=USER_GID_N' to the mix as per https://wiki.archlinux.org/index.php/SSHFS:
-            exe "echo ${remote_user}@${server_ip}:${ssh_share} $mountpoint fuse.sshfs port=${ssh_port},noauto,x-systemd.automount,_netdev,users,idmap=user,follow_symlinks,IdentityFile=${identity_file},allow_other,reconnect 0 0 \
+            # - as automount mounts it as root, uid/gid present remote files as owned by our user (idmap=user
+            #   would map them to root instead), and default_permissions has the kernel enforce their mode
+            #   bits, as otherwise allow_other would give all local users full access; see https://wiki.archlinux.org/index.php/SSHFS
+            exe "echo ${remote_user}@${server_ip}:${ssh_share} $mountpoint fuse.sshfs port=${ssh_port},noauto,x-systemd.automount,_netdev,users,uid=$(id -u),gid=$(id -g),default_permissions,follow_symlinks,IdentityFile=${identity_file},allow_other,reconnect 0 0 \
                     | sudo tee -a $fstab > /dev/null"
 
             sel_ips_to_user["$server_ip"]="$remote_user"
