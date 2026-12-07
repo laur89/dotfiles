@@ -2511,13 +2511,6 @@ override_locale_time() {
 
     is_f -m 'cannot change our locale config' "$conf_file" || return 1
 
-    # change our LC_TIME, so first day of week is Mon (from https://wiki.debian.org/Locale#First_day_of_week):
-    if ! grep -qE 'LC_TIME=.en_GB.UTF-8.' "$conf_file"; then
-        # just in case delete all same definitions, regardless of its value:
-        exe "sudo sed -i --follow-symlinks '/^LC_TIME\s*=/d' '$conf_file'" || return 1
-        exe "echo 'LC_TIME=\"en_GB.UTF-8\"' | sudo tee -a '$conf_file' > /dev/null"  # en-gb gives us 24h clock & Monday as first day of the week
-    fi
-
     # generate missing locales: {{{
     is_f -nm 'cannot add locales' "$loc_file" || return 1
                 #'et_EE.UTF-8' \
@@ -2532,6 +2525,13 @@ override_locale_time() {
     done
     [[ -n "$modified" ]] && exe 'sudo locale-gen'
     # }}}
+
+    # change our LC_TIME, so first day of week is Mon (from https://wiki.debian.org/Locale#First_day_of_week);
+    # en-gb gives us 24h clock & Monday as first day of the week. note `update-locale`
+    # validates the locale, so it needs to be generated first:
+    if ! grep -qE '^LC_TIME=.?en_GB\.UTF-8' "$conf_file"; then
+        exe 'sudo update-locale LC_TIME=en_GB.UTF-8' || return 1
+    fi
 
     return 0
 }
