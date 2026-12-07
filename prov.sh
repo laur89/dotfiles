@@ -1302,16 +1302,24 @@ install_ssh_server() {
 
     is_d -m 'skipping SSHD conf installation' "$sshd_confdir" || return 1
 
-    # install sshd config:
-    is_f -nm 'aborting SSHD config' "$config" || return 1
-    exe "sudo install -m644 -C '$config' '$sshd_confdir'" || { err "installing [$config] failed w/ $?"; return 1; }
-
-    # install ssh banner:
+    # install ssh banner (referenced by our config):
     if is_f -nm "won't install it" "$banner"; then
         exe "sudo install -m644 -C '$banner' '$sshd_confdir'" || { err "installing [$banner] failed w/ $?"; return 1; }
     fi
 
+    # install sshd config as a drop-in, so package's own config stays intact:
+    is_f -nm 'aborting SSHD config' "$config" || return 1
+    grep -Eq '^Include /etc/ssh/sshd_config\.d/' "$sshd_confdir/sshd_config" \
+        || { err "[$sshd_confdir/sshd_config] doesn't Include sshd_config.d/, aborting SSHD config"; return 1; }
+    exe "sudo install -m644 -CT '$config' '$sshd_confdir/sshd_config.d/10-local.conf'" || { err "installing [$config] failed w/ $?"; return 1; }
+    if ! exe 'sudo sshd -t'; then
+        err "sshd config validation failed, removing our drop-in"
+        exe "sudo rm -f -- '$sshd_confdir/sshd_config.d/10-local.conf'"
+        return 1
+    fi
+
     exe "sudo systemctl enable ssh.service"  # note sshd.service is only an alias, which can't be enabled
+    exe 'sudo systemctl try-reload-or-restart ssh.service'
 
     return 0
 }
