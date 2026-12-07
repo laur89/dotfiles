@@ -7672,6 +7672,22 @@ install_cpu_microcode_pkg() {
 }
 
 
+# https://github.com/kdave/btrfsmaintenance
+# - timers are configured per /etc/default/btrfsmaintenance by btrfsmaintenance-refresh.service:
+#   it enables the timers whose period isn't 'none' (defaults: scrub monthly, balance weekly
+#   w/ low usage filters, defrag & trim none); the .path unit re-runs it whenever conf changes.
+# - see timers:  `systemctl list-timers 'btrfs-*'`
+_setup_btrfsmaintenance() {
+    local conf='/etc/default/btrfsmaintenance'
+
+    is_f -nm 'cannot configure btrfsmaintenance' "$conf" || return 1
+    # scrub all mounted btrfs filesystems, not only /:
+    exe "sudo sed -i --follow-symlinks 's/^BTRFS_SCRUB_MOUNTPOINTS=.*/BTRFS_SCRUB_MOUNTPOINTS=\"auto\"/' '$conf'" || return 1
+    exe 'sudo systemctl enable --now btrfsmaintenance-refresh.path' || return 1
+    exe 'sudo systemctl start btrfsmaintenance-refresh.service'
+}
+
+
 # read https://wiki.debian.org/Btrfs, especially 'Recommendations'
 # commands:
 # - btrfs dev stats /btrfs_mountpoint
@@ -7680,8 +7696,7 @@ install_cpu_microcode_pkg() {
 # - btrfs filesystem usage /
 setup_btrfs() {
     if is_btrfs; then
-        # TODO: do we need to set up btrfsmaintenance? think we need to manually schedule it, e.g. scrub
-        install_block 'btrfsmaintenance btrfs-progs'
+        install_block 'btrfsmaintenance btrfs-progs' && _setup_btrfsmaintenance
         _setup_snapper
     else
         true # TODO: verify we don't leave in some btrfs-specifics!
