@@ -5529,7 +5529,7 @@ install_kanata() {
 
     # note group & user are also referenced in relevant systemd & udev files
     add_group -s uinput
-    add_user -g 'input,uinput' kanata
+    add_user -s -g 'input,uinput' kanata  # note an existing (non-system) kanata user is left as-is
 
     if [[ -s "$conf_src" ]]; then
         ensure_d -s "$target_d" || return 1
