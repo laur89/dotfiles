@@ -2258,16 +2258,32 @@ update_clock() {
 }
 
 
+# verify all primary keys in keyring/keyfile $1 are among comma-separated fingerprints $2
+_verify_key_fprs() {
+    local f="$1" fprs i got
+
+    fprs=",${2^^},"; fprs="${fprs// /}"
+    got="$(gpg --no-tty --batch --show-keys --with-colons -- "$f" 2>/dev/null \
+        | awk -F: '$1 == "pub" {p=1; next} $1 == "fpr" && p {print $10; p=0}')"
+    [[ -n "$got" ]] || { err "no keys found in [$f]"; return 1; }
+    for i in $got; do
+        [[ "$fprs" == *",$i,"* ]] || { err "key [$i] in [$f] is not among pinned fingerprints [${fprs:1:-1}]"; return 1; }
+    done
+    return 0
+}
+
+
 create_apt_source() {
     local name key_url uris suites components keyfile keyfiles
-    local f target_src k i c grp_ptrn arch opt OPTIND
+    local f target_src k i c grp_ptrn arch fprs opt OPTIND
 
-    while getopts 'gak:' opt; do
+    while getopts 'gak:f:' opt; do
         case "$opt" in
             # TODO: deprecate -g opt:
             g) grp_ptrn='-----BEGIN PGP PUBLIC KEY BLOCK-----.*END PGP PUBLIC KEY BLOCK-----' ;;  # PGP is embedded in a file at $key_url and needs to be grepped out from it
             a) arch=amd64 ;;
             k) k="$OPTARG" ;;  # means $key_url is a keyserver
+            f) fprs="$OPTARG" ;;  # comma-separated fingerprints of expected (primary) keys; get via  $ gpg --show-keys keyfile
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
@@ -2321,6 +2337,11 @@ create_apt_source() {
         fi
 
         [[ -s "$f" ]] || { err "imported keyfile [$f] does not exist"; return 1; }
+        if [[ -n "$fprs" ]]; then
+            _verify_key_fprs "$f" "$fprs" || { err "[$name] signing key from [$i] failed fingerprint check"; return 1; }
+        else
+            report "no fingerprint pinned for [$name] signing key, trusting [$i] as-is"
+        fi
         exe "sudo install -m644 -CT '$f' '$keyfile'" || { err "installing [$f] to [$keyfile] failed w/ $?"; return 1; }
         (( c++ ))
     done
@@ -2360,13 +2381,13 @@ setup_additional_apt_keys_and_sources() {
 
     # opentofu:  (from https://opentofu.org/docs/intro/install/deb/#set-up-the-opentofu-repository):
     # (open source terraform)
-    create_apt_source -a  opentofu  https://get.opentofu.org/opentofu.gpg,https://packages.opentofu.org/opentofu/tofu/gpgkey  https://packages.opentofu.org/opentofu/tofu/any/ any main
+    create_apt_source -a -f E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80,F4AF70F66EAC4337EEECC97407D3DFCD4C61499F  opentofu  https://get.opentofu.org/opentofu.gpg,https://packages.opentofu.org/opentofu/tofu/gpgkey  https://packages.opentofu.org/opentofu/tofu/any/ any main
 
     # openvpn3:  (from https://community.openvpn.net/Pages/OpenVPN3Linux#stable-repository-debian-ubuntu):
     #create_apt_source -a  openvpn  https://packages.openvpn.net/packages-repo.gpg  https://packages.openvpn.net/openvpn3/debian trixie main
 
     # signal: (from https://signal.org/en/download/):
-    create_apt_source -a  signal  https://updates.signal.org/desktop/apt/keys.asc  https://updates.signal.org/desktop/apt/ xenial main
+    create_apt_source -a -f DBA36B5181D0C816F630E889D980A17457F6FB06  signal  https://updates.signal.org/desktop/apt/keys.asc  https://updates.signal.org/desktop/apt/ xenial main
 
     # estonian open eid: (from https://installer.id.ee/media/install-scripts/install-open-eid.sh):
     # latest/current key can be found from https://installer.id.ee/media/install-scripts/
@@ -2374,7 +2395,7 @@ setup_additional_apt_keys_and_sources() {
     # note you'll likely want to use the latest ubuntu LTS or latest, period, codename for repo.
     # just use whatever codename the upstream install-open-eid.sh debian logic references.
     #create_apt_source -g  estonian-eid  https://raw.githubusercontent.com/open-eid/linux-installer/master/install-open-eid.sh  https://installer.id.ee/media/ubuntu/ resolute main
-    create_apt_source  estonian-eid  https://installer.id.ee/media/install-scripts/C6C83D68.pub  https://installer.id.ee/media/ubuntu/ resolute main
+    create_apt_source -f 16A4D8047F6FD921EE24D3F9E9AB214DC6C83D68  estonian-eid  https://installer.id.ee/media/install-scripts/C6C83D68.pub  https://installer.id.ee/media/ubuntu/ resolute main
 
     # mozilla/firefox:  https://support.mozilla.org/en-US/kb/install-firefox-linux#w_install-firefox-deb-package-for-debian-based-distributions-recommended
     #create_apt_source  mozilla  https://packages.mozilla.org/apt/repo-signing-key.gpg  https://packages.mozilla.org/apt/ mozilla main
@@ -2383,17 +2404,17 @@ setup_additional_apt_keys_and_sources() {
     #create_apt_source -a  gh  https://cli.github.com/packages/githubcli-archive-keyring.gpg  https://cli.github.com/packages/ stable main
 
     # wezterm: (from https://wezterm.org/install/linux.html):
-    create_apt_source  wezterm  https://apt.fury.io/wez/gpg.key  https://apt.fury.io/wez/ '*' '*'
+    create_apt_source -f 0CA603116C960BAFB2BF310BD7BA31CF90C4B319  wezterm  https://apt.fury.io/wez/gpg.key  https://apt.fury.io/wez/ '*' '*'
 
     # nushell: https://www.nushell.sh/book/installation.html#package-managers
-    create_apt_source  nushell  https://apt.fury.io/nushell/gpg.key  https://apt.fury.io/nushell/  /
+    create_apt_source -f F7939B750FA1789832D67A809E755FC365BF00D5  nushell  https://apt.fury.io/nushell/gpg.key  https://apt.fury.io/nushell/  /
 
     # tailscale: https://tailscale.com/download/linux/debian-bookworm
     # for params see also https://pkgs.tailscale.com/stable/debian/trixie.list & https://tailscale.com/install.sh
     #create_apt_source  tailscale  https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg  https://pkgs.tailscale.com/stable/debian trixie main
 
     # cloudflare warp client: https://pkg.cloudflareclient.com/#debian
-    create_apt_source  cloudflare-warp  https://pkg.cloudflareclient.com/pubkey.gpg  https://pkg.cloudflareclient.com/ trixie main
+    create_apt_source -f C068A2B5771775193CBE1F2F6E2DD2174FA1C3BA  cloudflare-warp  https://pkg.cloudflareclient.com/pubkey.gpg  https://pkg.cloudflareclient.com/ trixie main
 
     exe 'sudo apt-get --yes update'
 }
