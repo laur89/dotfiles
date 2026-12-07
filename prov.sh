@@ -2770,6 +2770,8 @@ prepare_build_container() {  # TODO container build env not used atm
 # -B      - go with the newest release, pre-releases included; for projects
 #           that only publish pre-releases (e.g. betas), for which forge's
 #           /releases/latest is 404
+# -L      - if multiple assets match the regex, go with the most recently uploaded
+#           one; e.g. for re-uploaded/respun builds of the same release
 # -C      - pull from codeberg forge (default is gh)
 #
 # $1 - git user/repo
@@ -2784,13 +2786,13 @@ prepare_build_container() {  # TODO container build env not used atm
 #  - https://github.com/OhMyMndy/bin-get
 #  - https://github.com/wimpysworld/deb-get
 fetch_release_from_git() {
-    local opt id OPTIND dl_url opts selector ver forge json skipadd chksum e pre
+    local opt id OPTIND dl_url opts selector ver forge json skipadd chksum e pre newest
 
     declare -a opts
     ver=latest    # default
     forge=github  # default
     pre=false     # default
-    while getopts 'UDsSf:n:TZv:BC' opt; do
+    while getopts 'UDsSf:n:TZv:BLC' opt; do
         case "$opt" in
             U|D|S) opts+=("-$opt") ;;
             s) skipadd=1
@@ -2800,6 +2802,7 @@ fetch_release_from_git() {
             Z) selector='.zipball_url' ;;
             v) ver="tags/$OPTARG" ;;
             B) pre=true ;;
+            L) newest=1 ;;
             C) forge='codeberg' ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
@@ -2808,7 +2811,12 @@ fetch_release_from_git() {
 
     [[ -n "$selector" && -n "$2" ]] && { err "if -T or -Z options provided, then asset regex must not be given as it won't be used"; return 1; }
     [[ "$pre" == true && "$ver" != latest ]] && { err "-B and -v options are mutually exclusive"; return 1; }
-    [[ -z "$selector" ]] && selector=".assets[] | select(.name|test(\"$2\$\")) | .browser_download_url"
+    [[ -n "$selector" && -n "$newest" ]] && { err "-L option can't be used w/ -T nor -Z"; return 1; }
+    if [[ -n "$newest" ]]; then
+        selector="[.assets[] | select(.name|test(\"$2\$\"))] | max_by(.created_at) | .browser_download_url"
+    elif [[ -z "$selector" ]]; then
+        selector=".assets[] | select(.name|test(\"$2\$\")) | .browser_download_url"
+    fi
 
     id="${forge}-${1//\//-}${3:+-$3}"  # note we append name to the id when defined (same repo might contain multiple binaries we're installing)
     if [[ "$pre" == true ]]; then
@@ -3324,7 +3332,7 @@ install_bin_from_git() {
 # -O, -P             - see install_file()
 # -d /target/dir     - dir to install pulled binary in, optional
 # -N name            - what to name pulled file/dir to, optional, but recommended
-# -n, -f, -v, -T, -Z, -C, -D, -B - see fetch_release_from_git()
+# -n, -f, -v, -T, -Z, -C, -D, -B, -L - see fetch_release_from_git()
 # $1 - git user/repo
 # $2 - build/file regex to be used (for grep -P) to parse correct item from GH /releases page src.
 install_from_git() {
@@ -3332,7 +3340,7 @@ install_from_git() {
 
     declare -a install_file_args fetch_git_args
 
-    while getopts 'UDAN:O:P:d:n:f:v:TZCB' opt; do
+    while getopts 'UDAN:O:P:d:n:f:v:TZCBL' opt; do
         case "$opt" in
             U|D) install_file_args+=("-$opt")
                  fetch_git_args+=("-$opt") ;;
@@ -3341,7 +3349,7 @@ install_from_git() {
             N) name="$OPTARG" ;;
             O|P|d) install_file_args+=("-$opt" "$OPTARG") ;;
             n|f|v) fetch_git_args+=("-$opt" "$OPTARG") ;;
-            T|Z|C|B) fetch_git_args+=("-$opt") ;;
+            T|Z|C|B|L) fetch_git_args+=("-$opt") ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
