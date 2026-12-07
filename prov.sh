@@ -716,7 +716,7 @@ setup_systemd() {
     prune_stale_installs -c '__disable_stale --user'  systemd-user "${installed_user[@]}"
 
     # enable our dbus proxy instances:
-    for i in notify signal copyq; do
+    for i in notify signal copyq keepassxc; do
         i="dbus-proxy@${i}.service"
         is_d -m 'cannot enable its systemd unit' "$HOME/.config/systemd/user/${i}.d" || continue
         exe "systemctl --user enable --no-warn '$i'"
