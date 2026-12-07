@@ -8504,7 +8504,9 @@ enable_network_manager() {
         for i in "${NM_DNS_CONNECTIONS[@]}"; do
             if nmcli -f NAME connection show | grep -qFw "$i"; then  # verify connection has been set up/exists
                 exe "nmcli con mod $i ipv4.dns '$SERVER_IP  1.1.1.1  8.8.8.8'" || err "dns addition for connection [$i] failed w/ $?"
-                exe "nmcli con mod $i ipv4.ignore-auto-dns yes" || err "setting dns ignore-auto-dns for connection [$i] failed w/ $?"
+                # also ignore ipv6-provided (RA/DHCPv6) DNS servers, otherwise those'd still get used next to ours;
+                # note changes are applied on next connection (re)activation:
+                exe "nmcli con mod $i ipv4.ignore-auto-dns yes ipv6.ignore-auto-dns yes" || err "setting dns ignore-auto-dns for connection [$i] failed w/ $?"
             else
                 err "NM connection [$i] does not exist; either create it or remove from install script"
             fi
@@ -8525,10 +8527,46 @@ enable_network_manager() {
         # chattr +i /etc/resolv.conf
     }
 
+    # debian installer configures the install-time NIC in /etc/network/interfaces, leaving it
+    # to ifupdown (& its own DHCP client) instead of NM, which then treats it as externally
+    # managed (i.e. ignores it); hand such interfaces over to NM:
+    __ifupdown_to_nm() {
+        local f='/etc/network/interfaces' ifaces i
+
+        [[ -f "$f" ]] || return 0
+        read -ra ifaces < <(awk '$1 == "iface" && $2 != "lo" {print $2}' "$f" | sort -u | xargs)
+        (( ${#ifaces[@]} )) || return 0
+
+        report "handing interface(s) [${ifaces[*]}] over from ifupdown to NetworkManager..."
+        for i in "${ifaces[@]}"; do
+            exe -c 0,1 "sudo ifdown --force '$i'"  # also stops ifupdown's dhcp client for it
+        done
+        exe "sudo cp -a -- '$f' '${f}.bak'" || return 1
+        exe "printf '%s\\n' \
+            '# This file describes the network interfaces available on your system' \
+            '# and how to activate them. For more information, see interfaces(5).' \
+            '# note other interfaces are managed by NetworkManager (see prov.sh)' \
+            '' \
+            'source /etc/network/interfaces.d/*' \
+            '' \
+            '# The loopback network interface' \
+            'auto lo' \
+            'iface lo inet loopback' \
+            | sudo tee '$f' > /dev/null" || return 1
+        for i in "${ifaces[@]}"; do
+            exe "sudo nmcli device set '$i' managed yes"
+        done
+    }
+
     is_d -m 'are you using NetworkManager? if not, this config logic should be removed' "$nm_conf_dir" || return 1
     is_f -nm 'cannot update config' "$nm_conf" || return 1
     exe "sudo install -m644 -C '$nm_conf' '$nm_conf_dir'" || { err "installing [$nm_conf] to [$nm_conf_dir] failed w/ $?"; return 1; }
+    if systemctl -q is-active NetworkManager.service; then
+        exe 'sudo nmcli general reload conf'
+        __ifupdown_to_nm
+    fi
     _configure_con_dns
+    unset __ifupdown_to_nm
 
     # old ver, directly updating /etc/NetworkManager/NetworkManager.conf:
     #sudo crudini --merge "$net_manager_conf_file" <<'EOF'
