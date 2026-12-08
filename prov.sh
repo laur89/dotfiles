@@ -7461,6 +7461,8 @@ install_kvm() {
     exe 'sudo virsh net-autostart default'  # make sure the default system NAT network is started
                                             # at boot (can also be done in virt-manager GUI: Edit →
                                             # Connection Details → Virtual Networks → default, then tick “On Boot”)
+    # ...and also start it now, as autostart only applies from next boot; note net-start errors if already active:
+    sudo virsh net-list --name | grep -qx default || exe 'sudo virsh net-start default'
 }
 
 
