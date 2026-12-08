@@ -217,6 +217,23 @@ check_dependencies() {
 }
 
 
+# appends machine-variant subdirs ('laptop/', 'native/') of every dir in given array, in-place.
+# native comes _after_ laptop, so we also get e.g. 'laptop/native/'.
+# usage: _add_variant_dirs array_name
+_add_variant_dirs() {
+    local -n _avd_dirs="$1"
+    local variant dir
+
+    for variant in laptop native; do
+        is_function "is_$variant" || fail "predicate [is_$variant] not defined"
+        is_$variant || continue
+        for dir in "${_avd_dirs[@]}"; do
+            _avd_dirs+=("$dir/$variant")
+        done
+    done
+}
+
+
 install_acpi_events() {
     local file dir  acpi_target  acpi_src
     local -a installed=()
@@ -226,12 +243,7 @@ install_acpi_events() {
         "$CZ_DOTFILES/config_files/acpi_event_triggers"
         "$CZ_DOTFILES/config_files/by_platform/$PLATFORM/acpi_event_triggers"
     )
-
-    if is_laptop; then
-        for dir in "${acpi_src[@]}"; do
-            acpi_src+=("$dir/laptop")
-        done
-    fi
+    _add_variant_dirs acpi_src
 
     is_d -m 'skipping acpi event triggers installation' "$acpi_target" || return 1
 
@@ -259,12 +271,7 @@ setup_udev() {
         "$CZ_DOTFILES/config_files/udev"
         "$CZ_DOTFILES/config_files/by_platform/$PLATFORM/udev"
     )
-
-    if is_laptop; then
-        for dir in "${udev_src[@]}"; do
-            udev_src+=("$dir/laptop")
-        done
-    fi
+    _add_variant_dirs udev_src
 
     is_d -m 'skipping udev file(s) installation' "$udev_target" || return 1
 
@@ -447,12 +454,7 @@ setup_needrestart() {
     src_dirs=(
         "$CZ_DOTFILES/config_files/needrestart"
     )
-
-    if is_laptop; then
-        for dir in "${src_dirs[@]}"; do
-            src_dirs+=("$dir/laptop")
-        done
-    fi
+    _add_variant_dirs src_dirs
 
     is_d -m 'skipping needrestart file(s) installation' "$target_confdir" || return 1
 
@@ -552,23 +554,8 @@ setup_systemd() {
     usr_sysd_src=(
         "$CZ_DOTFILES/config_files/systemd/user"
     )
-
-    if is_laptop; then
-        for dir in "${global_sysd_src[@]}"; do
-            global_sysd_src+=("$dir/laptop")
-        done
-        for dir in "${usr_sysd_src[@]}"; do
-            usr_sysd_src+=("$dir/laptop")
-        done
-    fi
-    if is_native; then  # note this comes _after_ laptop (because we can have /laptop/native, IIRC)
-        for dir in "${global_sysd_src[@]}"; do
-            global_sysd_src+=("$dir/native")
-        done
-        for dir in "${usr_sysd_src[@]}"; do
-            usr_sysd_src+=("$dir/native")
-        done
-    fi
+    _add_variant_dirs global_sysd_src
+    _add_variant_dirs usr_sysd_src
 
     is_d -m 'skipping systemd file(s) installation' "$global_sysd_target" || return 1
     ensure_d "$usr_sysd_target" || return 1
@@ -942,25 +929,21 @@ setup_sudoers() {
 #   - note this link redirects to https://wiki.debian.org/PeriodicUpdates as of '26
 # NOTE: some resources actually recommend _against_ unattended-upgrades on testing! (as described in 02periodic hdr)
 setup_apt_dpkg() {
-    local apt_dir file
+    local apt_dir file dest i
 
     readonly apt_dir='/etc/apt'
 
     is_d -m 'skipping apt conf installation' "$apt_dir" || return 1
-    for file in \
-            00-main.pref \
+    for i in \
+            "00-main.pref:$apt_dir/preferences.d" \
+            "debian.sources:$apt_dir/sources.list.d" \
+            "02periodic:$apt_dir/apt.conf.d" \
+            'dpkg-excludes:/etc/dpkg/dpkg.cfg.d' \
                 ; do
-        file="$CZ_DOTFILES/config_files/apt_conf/$file"
+        file="$CZ_DOTFILES/config_files/apt_conf/${i%%:*}"
+        dest="${i#*:}"
         is_f -nm "won't install it" "$file" || continue
-        exe "sudo install -m644 -C '$file' '$apt_dir/preferences.d'" || { err "installing [$file] failed w/ $?"; return 1; }
-    done
-
-    for file in \
-            debian.sources \
-                ; do
-        file="$CZ_DOTFILES/config_files/apt_conf/$file"
-        is_f -nm "won't install it" "$file" || continue
-        exe "sudo install -m644 -C '$file' '$apt_dir/sources.list.d'" || { err "installing [$file] failed w/ $?"; return 1; }
+        exe "sudo install -m644 -C '$file' '$dest'" || { err "installing [$file] failed w/ $?"; return 1; }
     done
 
     # debian installer writes its own entries into sources.list; next to our debian.sources
@@ -974,23 +957,6 @@ setup_apt_dpkg() {
             exe "sudo mv -- '$file' '${file}.bak'" || { err "moving [$file] aside failed w/ $?"; return 1; }
         fi
     fi
-
-    for file in \
-            02periodic \
-                ; do
-        file="$CZ_DOTFILES/config_files/apt_conf/$file"
-        is_f -nm "won't install it" "$file" || continue
-        exe "sudo install -m644 -C '$file' '$apt_dir/apt.conf.d'" || { err "installing [$file] failed w/ $?"; return 1; }
-    done
-
-    # dpkg config:
-    for file in \
-            dpkg-excludes \
-                ; do
-        file="$CZ_DOTFILES/config_files/apt_conf/$file"
-        is_f -nm "won't install it" "$file" || continue
-        exe "sudo install -m644 -C '$file' '/etc/dpkg/dpkg.cfg.d'" || { err "installing [$file] failed w/ $?"; return 1; }
-    done
 
     retry 2 "sudo apt-get ${APT_OPTS:+$APT_OPTS }update" || err "apt-get update failed with $?"
 
