@@ -3127,10 +3127,12 @@ verify_checksum() {
 
 
 resolve_dl_urls() {
-    local opt OPTIND multi zort excluded loc grep_tail page dl_url urls domain u
+    local opt OPTIND multi zort excluded attr loc grep_tail page dl_url urls domain u
 
-    while getopts 'MSE:' opt; do
+    attr=href  # default
+    while getopts 'MSE:H:' opt; do
         case "$opt" in
+            H) attr="$OPTARG" ;;  # html attribute holding the url, e.g. data-download-url
             M) multi=1 ;;  # ie multiple newline-separated urls/results are allowed (but not required!)
             S) zort=1 ;;  # if multiple urls, sort it down to single largest one. mnemonic: sort/single
             #E) excluded="(?=^((?!$OPTARG).)*$)" ;;  # pattern to blacklist from url matching; see https://superuser.com/a/537631/179401
@@ -3146,10 +3148,11 @@ resolve_dl_urls() {
 
     readonly loc="$1"
     readonly grep_tail="$2"
+    [[ "$attr" =~ ^[a-zA-Z][-a-zA-Z0-9_]*$ ]] || { err "invalid html attribute name [$attr]"; return 1; }  # as it's interpolated into a regex
 
     domain="$(grep -Po '^https?://([^/]+)(?=)' <<< "$loc")"
     page="$(wget "$loc" --user-agent="$USER_AGENT" -q -O -)" || { err "wgetting [$loc] failed with $?"; return 1; }
-    dl_url="$(grep -Po " href=[\"']\K[^'\" ]*${grep_tail}(?=[\"'])" <<< "$page" | sort --unique)"  # note href value is sometimes double, sometimes (but rarely) single quote
+    dl_url="$(grep -Po " ${attr}=[\"']\K[^'\" ]*${grep_tail}(?=[\"'])" <<< "$page" | sort --unique)"  # note attr value is sometimes double, sometimes (but rarely) single quote
 
     if [[ -z "$dl_url" ]]; then
         err "no urls found from [$loc] for pattern [$grep_tail]"
@@ -3206,6 +3209,7 @@ resolve_dl_urls() {
 # -D                - see install_file()
 # -A                - install file as-is, do not derive method from mime;
 #                     implies -U
+# -H attr           - html attribute to extract the asset url from; defaults to href
 # -I     - entity identifier (for logging/version tracking et al);
 #          optional, if missing then use $name
 #
@@ -3216,13 +3220,14 @@ resolve_dl_urls() {
 #
 # see also: install_from_url() - note effectively ...from_url() differs that it's not doing url parsing from the page, but it's fed the actual asset url as a param
 install_from_any() {
-    local install_file_args skipadd opt
+    local install_file_args resolve_args skipadd opt
     local name loc url_ptrn dl_url ver f OPTIND tmpdir id
 
-    declare -a install_file_args
-    while getopts 'sf:n:d:O:P:UDAI:' opt; do
+    declare -a install_file_args resolve_args
+    while getopts 'sf:n:d:O:P:UDAH:I:' opt; do
         case "$opt" in
             s) skipadd=1 ;;
+            H) resolve_args+=(-H "$OPTARG") ;;
             f|n|d|O|P) install_file_args+=("-$opt" "$OPTARG") ;;
             U|D|A) install_file_args+=("-$opt") ;;
             I) id="$OPTARG" ;;
@@ -3237,7 +3242,7 @@ install_from_any() {
 
     id="${id:-$name}"
 
-    dl_url="$(resolve_dl_urls "$loc" "$url_ptrn")" || return 1
+    dl_url="$(resolve_dl_urls "${resolve_args[@]}" "$loc" "$url_ptrn")" || return 1
     ver="$(resolve_ver "$dl_url")" || return 1
     [[ -z "$skipadd" ]] && is_installed "$ver" "$id" && return 2
 
@@ -3477,7 +3482,7 @@ install_freetube() {  # https://github.com/FreeTubeApp/FreeTube
 # https://help.seafile.com/syncing_client/install_linux_client/
 # !!! "Since 9.0.7 version, we only provide official packages in AppImage format" !!!
 install_seafile_cli() {
-    install_from_any  seaf-cli 'https://www.seafile.com/en/download/' 'Seafile-cli-x86_64-[0-9.]+AppImage'
+    install_from_any -H data-download-url  seaf-cli 'https://www.seafile.com/en/download/' 'Seafile-cli-x86_64-[0-9.]+AppImage'
 }
 
 
