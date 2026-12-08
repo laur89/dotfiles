@@ -7362,7 +7362,8 @@ install_from_repo() {
     exe 'sudo apt-get --yes update'
     for block in "${blocks[@]}"; do
         block_ref="${block}[*]"
-        if ! install_block ${inst_block_params[$block]} "${!block_ref}" "${extra_apt_params[$block]}"; then
+        install_block ${inst_block_params[$block]} "${!block_ref}" "${extra_apt_params[$block]}"
+        if (( $? == 1 )); then  # 2 (some pkgs unavailable) has already been reported, keep going
             err "install_block() [$block] failed to install, see the logs"
             confirm -d Y "continue with setup? answering no will exit script" || exit 1
         fi
@@ -7895,10 +7896,18 @@ is_apt_pkg_avail() {
 }
 
 
-# provides the possibility to cherry-pick out packages.
-# this might come in handy, if few of the packages cannot be found/installed.
+# install given apt packages in a single apt-get call, skipping (and reporting)
+# the ones that have no installation candidate.
 #
-# TODO: should we exit non-0 with unavail_pkgs?
+# -f  full install, i.e. also install recommended packages
+# $1  space-separated list of packages; each may carry
+#       - a target release:  pkg/release, e.g. foo/unstable
+#       - opts suffix:       pkg//N - install only if is_native
+# $2  optional extra params passed to apt-get as-is
+#
+# returns 0 if all packages got installed (or were skipped by opts),
+#         2 if available packages got installed, but some weren't available,
+#         1 otherwise, i.e. apt-get failed, or none of the packages were available
 install_block() {
     local opt OPTIND noinstall extra_apt_params i opts
     local -
@@ -7923,7 +7932,6 @@ install_block() {
             opts="${i##*//}"
             i="${i%%//*}"
             [[ "$opts" == *N* ]] && ! is_native && continue
-            #[[ "$opts" == *F* ]] && unset noinstall  # !! cannot unset per pkg anymore as we're not installing pkgs individually
         fi
         if is_apt_pkg_avail "$i"; then
             avail_pkgs+=("$i")
@@ -7932,9 +7940,10 @@ install_block() {
         fi
     done
 
-    if [[ "${#unavail_pkgs[@]}" -ne 0 ]]; then
-        err "${#unavail_pkgs[@]} packages were not available:"
-        err "${unavail_pkgs[*]}"
+    (( ${#unavail_pkgs[@]} )) && err "${#unavail_pkgs[@]} package(s) not available: ${unavail_pkgs[*]}"
+    if (( ! ${#avail_pkgs[@]} )); then
+        (( ${#unavail_pkgs[@]} )) && return 1
+        return 0  # nothing to install, e.g. all skipped by opts
     fi
 
     report "installing these packages:\n${avail_pkgs[*]}\n"
@@ -7942,7 +7951,9 @@ install_block() {
     # note some posts allow also -qqq opt to apt-get: https://serverfault.com/questions/227190/how-do-i-ask-apt-get-to-skip-any-interactive-post-install-configuration-steps#comment1000493_227194
     # some also tell to pipe 'yes' into it:    yes | sudo DEBIAN_FRONTEND=noninteractive apt-get -yqq purge 'my-package'
     # be careful with -qq+ tho, as apt-get manual states: "you should never use -qq without a no-action modifier"
-    exe "sudo ${APT_ENVS:+$APT_ENVS }apt-get ${APT_OPTS:+$APT_OPTS }install ${noinstall:+$noinstall }$extra_apt_params ${avail_pkgs[*]}"
+    exe "sudo ${APT_ENVS:+$APT_ENVS }apt-get ${APT_OPTS:+$APT_OPTS }install ${noinstall:+$noinstall }$extra_apt_params ${avail_pkgs[*]}" || return 1
+    (( ${#unavail_pkgs[@]} )) && return 2
+    return 0
 }
 
 
