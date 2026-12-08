@@ -8004,7 +8004,8 @@ choose_step() {
     readonly NPMRC_BAK="$TMP_DIR/.npmrc.bak"
     exe "cd -- '$TMP_DIR'" || fail  # not needed, but just in case to keep accidental trash in tmp;
                                     # also keep this _after_ restarting w/ `script`
-    trap 'cleanup; exit' EXIT HUP INT QUIT PIPE TERM;
+    trap cleanup EXIT  # note no exit here, so the script's exit code is retained
+    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 131' QUIT; trap 'exit 141' PIPE; trap 'exit 143' TERM
 
     case "$MODE" in
         0) choose_single_task ;;
