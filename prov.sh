@@ -9155,10 +9155,9 @@ install_anything_sync() {
 
 
 # replicates upstream's installers/install.sh instead of running it, so we get
-# release age gating, and run no remote script as-is. note manifest is generated
-# here, as it's static apart from the messenger path.
+# release age gating, and run no remote script as-is.
 install_tridactyl_native_messenger() {  # https://github.com/tridactyl/native_messenger
-    local data_d manifest_d
+    local data_d manifest_d tag manifest
 
     data_d="${XDG_DATA_HOME:-$HOME/.local/share}/tridactyl"
     # TODO: move to $XDG_CONFIG_HOME/mozilla/native-messaging-hosts once firefox supports it, see
@@ -9167,13 +9166,20 @@ install_tridactyl_native_messenger() {  # https://github.com/tridactyl/native_me
     ensure_d "$data_d" "$manifest_d" || return 1
 
     install_bin_from_git -A -N native_main -d "$data_d" -O "$USER:$USER" -P 755 tridactyl/native_messenger 'native_main-Linux'
-    jq -n --arg path "$data_d/native_main" '{
-        name: "tridactyl",
-        description: "Tridactyl native command handler",
-        path: $path,
-        type: "stdio",
-        allowed_extensions: ["tridactyl.vim@cmcaine.co.uk", "tridactyl.vim.betas@cmcaine.co.uk", "tridactyl.vim.betas.nonewtab@cmcaine.co.uk"]
-    }' >| "$manifest_d/tridactyl.json" || { err "writing tridactyl native messaging manifest failed"; return 1; }
+    [[ $? -eq 1 ]] && return 1  # 2 = already installed
+
+    # same as upstream's installers/install.sh, we take the manifest from the release
+    # tag of the binary, so e.g. changes to its allowed_extensions are picked up; its path
+    # placeholder is replaced w/ our binary's location. tag is parsed from the asset url logged
+    # for the binary actually installed:
+    tag="$(grep -oP 'github\.com/tridactyl/native_messenger/releases/download/\K[^/]+(?=/native_main-Linux)' "$GIT_RLS_LOG" | tail -1)"
+    [[ -n "$tag" ]] || { err "couldn't resolve installed tridactyl native_main release tag from [$GIT_RLS_LOG]"; return 1; }
+    manifest="$(curl "${CURL_COMMON[@]}" "https://raw.githubusercontent.com/tridactyl/native_messenger/${tag}/tridactyl.json")" \
+        || { err "fetching tridactyl native messaging manifest for [$tag] failed"; return 1; }
+    jq -e --arg path "$data_d/native_main" '
+        if .name == "tridactyl" and .path == "REPLACE_ME_WITH_SED" then .path = $path
+        else error("unexpected manifest: \(.)") end' <<< "$manifest" >| "$manifest_d/tridactyl.json" \
+        || { err "writing tridactyl native messaging manifest failed"; return 1; }
 }
 
 
