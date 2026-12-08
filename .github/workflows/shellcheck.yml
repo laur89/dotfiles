@@ -28,4 +28,4 @@ jobs:
           shellcheck --version
 
       - name: shellcheck
-        run: shellcheck -S warning prov.sh btrfs-setup.sh post-preseed-setup.sh
+        run: shellcheck -S warning prov.sh btrfs-setup.sh post-preseed-setup.sh test/prov.bats
