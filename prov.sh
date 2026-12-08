@@ -1479,8 +1479,7 @@ install_deps() {
                 repo='https://github.com/lwfinger/rtw88'
 
                 report "installing Realtek rtw88 series driver for card [$rtl_driver]"
-                tmpdir="$TMP_DIR/realtek-driver-${RANDOM}/build"
-                exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+                tmpdir="$(_clone_tmp -b realtek-driver "$repo")" || return 1
                 exe "pushd $tmpdir" || return 1
                 exe "make clean" || return 1
 
@@ -3526,8 +3525,7 @@ build_ueberzugpp() {  # https://github.com/jstkdng/ueberzugpp#build-from-source
 
     deps=(libssl-dev libvips-dev libsixel-dev libchafa-dev libtbb-dev)
 
-    tmpdir="$TMP_DIR/ueberzugpp-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+    tmpdir="$(_clone_tmp ueberzugpp "$repo")" || return 1
 
     report 'building ueberzugpp...'
     mkpushd "$tmpdir/build" || return 1
@@ -4386,8 +4384,7 @@ install_bitlbee() {  # https://github.com/bitlbee/bitlbee
         ver="$(get_git_sha "$repo")" || return 1
         is_installed "$ver" "$name" && return 2
 
-        tmpdir="$TMP_DIR/$name-build-${RANDOM}/build"
-        exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+        tmpdir="$(_clone_tmp -b "$name" "$repo")" || return 1
 
         report "building $name..."
 
@@ -4929,8 +4926,7 @@ install_lemurs_display_manager() {  # https://github.com/coastalwhite/lemurs
     ver="$(get_git_sha "$repo")" || return 1
     is_installed "$ver" lemurs && return 2
 
-    tmpdir="$(mkt lemurs-build)"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp lemurs "$repo")" || return 1
     report "building lemurs..."
     exe "cargo -Z unstable-options -C '$tmpdir' build --release" || return 1
 
@@ -5361,8 +5357,7 @@ build_copyq() {
         qtwayland5-dev-tools
     ' || { err 'failed to install build deps. abort.'; return 1; }
 
-    tmpdir="$TMP_DIR/copyq-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp copyq "$repo")" || return 1
     report "building copyq"
     exe "pushd $tmpdir" || return 1
     exe 'cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local .' || { err; popd; return 1; }
@@ -5396,8 +5391,7 @@ install_lesspipe() {
     ver="$(get_git_sha "$repo")" || return 1
     is_installed "$ver" lesspipe && return 2
 
-    tmpdir="$TMP_DIR/lesspipe-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp lesspipe "$repo")" || return 1
     exe "sudo install -C -m754 --group=$USER --target-directory=/usr/local/bin ${tmpdir}/{archive_color,lesspipe.sh}" || return 1
 
     exe "sudo rm -rf -- $tmpdir"
@@ -5415,8 +5409,7 @@ build_lesspipe() {
     ver="$(get_git_sha "$repo")" || return 1
     is_installed "$ver" lesspipe && return 2
 
-    tmpdir="$TMP_DIR/lesspipe-build-${RANDOM}/build"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp -b lesspipe "$repo")" || return 1
     exe "pushd $tmpdir" || return 1
 
     report 'building lesspipe...'
@@ -5651,8 +5644,7 @@ build_goforit() {
         libayatana-appindicator3-dev
     ' || { err 'failed to install build deps. abort.'; return 1; }
 
-    tmpdir="$TMP_DIR/goforit-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp goforit "$repo")" || return 1
     report "building goforit..."
     exe "mkdir $tmpdir/build"
     exe "pushd $tmpdir/build" || return 1
@@ -5766,8 +5758,7 @@ build_i3lock() {
     deps=(autoconf gcc make pkg-config libpam0g-dev libcairo2-dev libfontconfig1-dev libxcb-composite0-dev libev-dev libx11-xcb-dev libxcb-xkb-dev libxcb-xinerama0-dev libxcb-randr0-dev libxcb-image0-dev libxcb-util0-dev libxcb-xrm-dev libxkbcommon-dev libxkbcommon-x11-dev libjpeg-dev libgif-dev)
 
     # clone the repository
-    tmpdir="$TMP_DIR/i3lock-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+    tmpdir="$(_clone_tmp i3lock "$repo")" || return 1
     # create tag so a non-debug version is built:
     exe "git -C '$tmpdir' tag -f 'git-$(git -C '$tmpdir' rev-parse --short HEAD)'" || return 1
 
@@ -5802,8 +5793,7 @@ build_i3lock_fancy() {
     is_installed "$ver" i3lock-fancy && return 2
 
     # clone the repository
-    tmpdir="$TMP_DIR/i3lock-fancy-build-${RANDOM}/build"
-    exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+    tmpdir="$(_clone_tmp -b i3lock-fancy "$repo")" || return 1
     exe "pushd $tmpdir" || return 1
 
 
@@ -5875,8 +5865,7 @@ install_brillo() {
     is_installed "$ver" brillo && return 2
 
     # clone the repository
-    tmpdir="$TMP_DIR/brillo-build-${RANDOM}/build"
-    exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+    tmpdir="$(_clone_tmp -b brillo "$repo")" || return 1
 
     build_deb -C "$tmpdir" brillo go-md2man || { err "build_deb for brillo failed"; return 1; }
     exe "sudo dpkg -i $tmpdir/brillo_*.deb" || return 1
@@ -5903,8 +5892,7 @@ install_display_switch() {
         ver="$(get_git_sha "$repo")" || return 1
         is_installed "$ver" display-switch && return 2
 
-        tmpdir="$TMP_DIR/display-switch-$RANDOM"
-        exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+        tmpdir="$(_clone_tmp display-switch "$repo")" || return 1
 
         exe "cargo -Z unstable-options -C '$tmpdir' build --release" || return 1  # should produce binary at target/release/display_switch
         exe "sudo install -m754 -C --group=$USER '$tmpdir/target/release/display_switch' '/usr/local/bin'" || return 1
@@ -5959,8 +5947,7 @@ EOF
     is_installed "$ver" i3 && return 2
 
     # clone the repository
-    tmpdir="$TMP_DIR/i3-build-${RANDOM}/build"
-    exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+    tmpdir="$(_clone_tmp -b i3 "$repo")" || return 1
     exe "pushd '$tmpdir'" || return 1
 
     _apply_patches  # TODO: should we bail on error?
@@ -6264,6 +6251,28 @@ build_polybar() {
 }
 
 
+# shallow-clones given repo into a new tempdir & prints the clone's path.
+# usage: _clone_tmp [-b] name repo
+#   -b: clone into a 'build/' subdir of the tempdir
+_clone_tmp() {
+    local OPTIND opt subdir name repo dir
+
+    while getopts 'b' opt; do
+        case "$opt" in
+            b) subdir=build ;;
+            *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
+        esac
+    done
+    shift "$((OPTIND-1))"
+
+    name="$1"; repo="$2"
+    dir="$(mkt "${name}-build")" || return 1
+    [[ -n "$subdir" ]] && dir+="/$subdir"
+    exe "git clone ${GIT_OPTS[*]} '$repo' '$dir'" >&2 || { err "cloning [$repo] for [$name] failed w/ $?"; return 1; }
+    printf '%s' "$dir"
+}
+
+
 # see https://wiki.debian.org/Packaging/Intro?action=show&redirect=IntroDebianPackaging
 # and https://vincent.bernat.ch/en/blog/2019-pragmatic-debian-packaging
 #
@@ -6508,8 +6517,7 @@ build_and_install_vim() {
         libperl-dev
     ' || { err 'failed to install build deps. abort.'; return 1; }
 
-    tmpdir="$TMP_DIR/vim-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp vim "$repo")" || return 1
     exe "pushd $tmpdir" || return 1
 
     report "building vim..."
@@ -6704,8 +6712,7 @@ EOF
         ver="$(get_git_sha "$repo")" || return 1
         is_installed "$ver" powerline-fonts && return 2
 
-        tmpdir="$TMP_DIR/powerline-fonts-$RANDOM"
-        exe "git clone ${GIT_OPTS[*]} $repo '$tmpdir'" || return 1
+        tmpdir="$(_clone_tmp powerline-fonts "$repo")" || return 1
         exe "pushd $tmpdir" || return 1
         report "installing powerline-fonts..."
         exe "./install.sh" || return 1
@@ -6727,8 +6734,7 @@ EOF
         ver="$(get_git_sha "$repo")" || return 1
         is_installed "$ver" siji-font && return 2
 
-        tmpdir="$TMP_DIR/siji-font-$RANDOM"
-        exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || { err 'err cloning siji font'; return 1; }
+        tmpdir="$(_clone_tmp siji-font "$repo")" || return 1
         exe "pushd $tmpdir" || return 1
 
         # by default installs into $HOME/.fonts
@@ -8575,8 +8581,7 @@ install_gtk_numix() {
     report "installing numix build dependencies..."
     rb_install sass || return 1
 
-    tmpdir="$TMP_DIR/numix-theme-build-$RANDOM"
-    exe "git clone ${GIT_OPTS[*]} $theme_repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp numix-theme "$theme_repo")" || return 1
     exe "pushd $tmpdir" || return 1
     exe "make" || { err; popd; return 1; }
 
@@ -9078,8 +9083,7 @@ install_anything_sync() {
     ver="$(get_git_sha "$repo")" || return 1
     is_installed "$ver" anything-sync-daemon && return 2
 
-    tmpdir="$(mkt anything-sync-daemon-build)"
-    exe "git clone ${GIT_OPTS[*]} $repo $tmpdir" || return 1
+    tmpdir="$(_clone_tmp anything-sync-daemon "$repo")" || return 1
     report "installing anything-sync-daemon..."
     exe "make -C '$tmpdir'" || return 1
     exe "sudo make -C '$tmpdir' install-systemd-all" || return 1
