@@ -1,0 +1,5 @@
+# version only the project config; cache, logs, memories & local overrides stay local
+# (this repo is public: memories may hold private notes)
+/*
+!/.gitignore
+!/project.yml
