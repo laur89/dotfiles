@@ -55,14 +55,14 @@ readonly USER_AGENT='Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Gecko/20100101 Fi
 #------------------------
 __SELECTED_ITEMS=''  # only select_items() *writes* into this one.
 PROFILE=''           # work || personal
-ALLOW_OFFLINE=0      # whether script is allowed to run when we're offline
-CONNECTED=0          # are we connected to the web? 1 || 0
+ALLOW_OFFLINE=''     # whether script is allowed to run when we're offline
+CONNECTED=''         # are we connected to the web?
 GIT_RLS_PENDING=''   # git release installations pending confirmation, see dl_log_commit()
 GIT_RLS_LOG=''       # log of all installed/fetched assets from git releases/latest page; will be defined later on at init;
 LOGGING_LVL=0                   # execution logging level (full install mode logs everything);
                                 # don't set log level too soon; don't want to persist bullshit.
                                 # levels are currently 0, 1 and 10; 0 being no logging, 1 being the lowest (from lvl 1 to 9 only execute() errors are logged)
-NON_INTERACTIVE=0               # whether script's running non-attended
+NON_INTERACTIVE=''              # whether script's running non-attended
 
 EXECUTION_LOG="$HOME/installation-execution-$(date +%d-%b-%y--%R).log"  # do not create logfile here! otherwise cleanup()
                                                                         # picks it up and reports of its existence, opening
@@ -154,8 +154,8 @@ validate_and_init() {
 
     [[ -d "$TMP_DIR" ]] || fail "given tempdir [$TMP_DIR] is not a dir"
     [[ "$TMP_DIR" != /* ]] && fail "tempdir [$TMP_DIR] needs to be defined as a full path"
-    check_connection && CONNECTED=1 || CONNECTED=0
-    [[ "$CONNECTED" -eq 0 && "$ALLOW_OFFLINE" -ne 1 ]] && fail "no internet connection. abort."
+    check_connection && CONNECTED=1 || CONNECTED=''
+    [[ -z "$CONNECTED" && -z "$ALLOW_OFFLINE" ]] && fail "no internet connection. abort."
 
     # ask for the admin password upfront:
     sudo --validate || fail 'is user in sudoers file? is sudo installed? if not, then [su && apt-get install sudo]'
@@ -506,7 +506,7 @@ _var_expand_install() {
     perms=644  # default
     while getopts 'sDTm:V:' opt; do
         case "$opt" in
-            s) sudo=TRUE ;;
+            s) sudo=1 ;;
             D|T) install_opts+="$opt" ;;
             m) perms="$OPTARG" ;;
             V) validate_cmd="$OPTARG" ;;
@@ -781,7 +781,7 @@ EOF
 setup_gnome_keyring_pam_module() {
     # per https://wiki.archlinux.org/title/GNOME/Keyring#PAM_step
     # this should only be used if not using DM/display manager:
-    [[ "$DISPLAY_MANAGER_INSTALLED" == 1 ]] && return
+    [[ -n "$DISPLAY_MANAGER_INSTALLED" ]] && return
 
     local f='/etc/pam.d/login'
 
@@ -1184,7 +1184,7 @@ _install_nfs_client_stationary() {
     done
 
     # force fstab reload & mount the new remote share(s):
-    [[ "$changed" == 1 ]] && exe 'sudo systemctl daemon-reload' && exe "sudo systemctl restart remote-fs.target local-fs.target"
+    [[ -n "$changed" ]] && exe 'sudo systemctl daemon-reload' && exe "sudo systemctl restart remote-fs.target local-fs.target"
 
     return 0
 }
@@ -1222,7 +1222,7 @@ _install_nfs_client_laptop() {
         changed=1
     done
 
-    [[ "$changed" == 1 ]] && exe 'sudo service autofs reload'
+    [[ -n "$changed" ]] && exe 'sudo service autofs reload'
 
     return 0
 }
@@ -1949,7 +1949,7 @@ setup_chezmoi() {
     install_chezmoi || return $?
     report "initializing our chezmoi store; note some data will be queried..."
 
-    is_noninteractive && force=TRUE
+    is_noninteractive && force=1
 
     # do not add --verbose flag to following command, as the massive diff in
     # stdout screeches the term to a halt:
@@ -2274,7 +2274,7 @@ update_clock() {
     src='http://1.1.1.1'  # external source whose http headers to extract time from
     #src='http://www.google.com'  # external source whose http headers to extract time from
 
-    if [[ "$CONNECTED" -eq 0 ]]; then
+    if [[ -z "$CONNECTED" ]]; then
         report "we're not connected to net, skipping ${FUNCNAME[0]}()..."
         return 0
     fi
@@ -2476,7 +2476,7 @@ override_locale_time() {
             ; do
         if ! grep -qE "^$i" "$loc_file"; then
             exe "sudo sed -i --follow-symlinks 's|^# $i|$i|' '$loc_file'" || return 1
-            modified=Y
+            modified=1
         fi
     done
     [[ -n "$modified" ]] && exe 'sudo locale-gen'
@@ -2857,7 +2857,6 @@ fetch_release_from_git() {
     declare -a opts
     ver=latest    # default
     forge=github  # default
-    pre=false     # default
     while getopts 'UDsSf:n:TZv:BLC' opt; do
         case "$opt" in
             U|D|S) opts+=("-$opt") ;;
@@ -2867,7 +2866,7 @@ fetch_release_from_git() {
             T) selector='.tarball_url' ;;
             Z) selector='.zipball_url' ;;
             v) ver="tags/$OPTARG" ;;
-            B) pre=true ;;
+            B) pre=1 ;;
             L) newest=1 ;;
             C) forge='codeberg' ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
@@ -2876,7 +2875,7 @@ fetch_release_from_git() {
     shift "$((OPTIND-1))"
 
     [[ -n "$selector" && -n "$2" ]] && { err "if -T or -Z options provided, then asset regex must not be given as it won't be used"; return 1; }
-    [[ "$pre" == true && "$ver" != latest ]] && { err "-B and -v options are mutually exclusive"; return 1; }
+    [[ -n "$pre" && "$ver" != latest ]] && { err "-B and -v options are mutually exclusive"; return 1; }
     [[ -n "$selector" && -n "$newest" ]] && { err "-L option can't be used w/ -T nor -Z"; return 1; }
     if [[ -n "$newest" ]]; then
         selector="[.assets[] | select(.name|test(\"$2\$\"))] | max_by(.created_at) | .browser_download_url"
@@ -2885,7 +2884,7 @@ fetch_release_from_git() {
     fi
 
     id="${forge}-${1//\//-}${3:+-$3}"  # note we append name to the id when defined (same repo might contain multiple binaries we're installing)
-    if [[ "$pre" == true ]]; then
+    if [[ -n "$pre" ]]; then
         json="$(_git_forge_releases "$forge" "$1" 10)" \
             && json="$(jq -e 'map(select(.draft | not)) | .[0]' <<< "$json")" \
             || { err "fetching newest release of [$1] from $forge failed"; return 1; }
@@ -2897,7 +2896,7 @@ fetch_release_from_git() {
     [[ -z "$skipadd" ]] && is_installed "$dl_url" "$id" && return 2  # bail fast if already installed
 
     if [[ "$ver" == latest && "$GIT_RLS_MIN_AGE_DAYS" -gt 0 ]]; then
-        json="$(_git_aged_release "$forge" "$1" "$selector" "$json" "${skipadd:-$id}" "$pre")"
+        json="$(_git_aged_release "$forge" "$1" "$selector" "$json" "$id" "$pre" "$skipadd")"
         e=$?
         [[ "$e" -ne 0 ]] && return "$e"
         dl_url="$(jq -er "$selector" <<< "$json")" || { err "asset url resolution for [$1] via selector [$selector] failed w/ $?"; return 1; }
@@ -2972,12 +2971,13 @@ _age_days() {
 # $2 - git user/repo
 # $3 - jq asset selector
 # $4 - json of the latest release
-# $5 - installation id; pass 1 to skip the is-installed check (ie -s opt)
-# $6 - true to consider pre-releases as well; optional
+# $5 - installation id
+# $6 - non-empty to consider pre-releases as well; optional
+# $7 - non-empty to skip the is-installed check (ie -s opt); optional
 _git_aged_release() {
-    local forge repo selector json id pre list age tag i ts url
+    local forge repo selector json id pre skip_installed_check list age tag i ts url
 
-    forge="$1"; repo="$2"; selector="$3"; json="$4"; id="$5"; pre="${6:-false}"
+    forge="$1"; repo="$2"; selector="$3"; json="$4"; id="$5"; pre="$6"; skip_installed_check="$7"
 
     age="$(_age_days "$(jq -r '.published_at // .created_at' <<< "$json")")" || { err "couldn't resolve age of [$repo] release"; return 1; }
     [[ "$age" -ge "$GIT_RLS_MIN_AGE_DAYS" ]] && { printf '%s' "$json"; return 0; }
@@ -2987,15 +2987,15 @@ _git_aged_release() {
 
     # note releases are ordered newest first
     while IFS=$'\t' read -r i ts url; do
-        [[ "$id" != 1 ]] && is_installed "$url" "$id" && return 2
+        [[ -z "$skip_installed_check" ]] && is_installed "$url" "$id" && return 2
         age="$(_age_days "$ts")" || continue
         if [[ "$age" -ge "$GIT_RLS_MIN_AGE_DAYS" ]]; then
             report "[$repo] release [$tag] is younger than ${GIT_RLS_MIN_AGE_DAYS} days, going with [$(jq -r ".[$i].tag_name" <<< "$list")]"
             jq ".[$i]" <<< "$list"
             return 0
         fi
-    done < <(jq -r --argjson pre "$pre" "to_entries[]
-        | select((.value.draft | not) and (\$pre or (.value.prerelease | not)))
+    done < <(jq -r --arg pre "$pre" "to_entries[]
+        | select((.value.draft | not) and ((\$pre | length > 0) or (.value.prerelease | not)))
         | [.key, (.value.published_at // .value.created_at), ([.value | try ($selector)][0])]
         | select(.[2] != null)  # releases w/o matching asset
         | @tsv" <<< "$list")
@@ -3059,8 +3059,8 @@ _fetch_release_common() {
     declare -a extract_opts
     while getopts 'UsDSf:n:c:' opt; do
         case "$opt" in
-            U) noextract=TRUE ;;
-            s) skipadd=TRUE ;;
+            U) noextract=1 ;;
+            s) skipadd=1 ;;
             c) chksum="$OPTARG" ;;  # algo:hash, e.g. sha256:abc...
             D|S) extract_opts+=("-$opt") ;;
             f|n) extract_opts+=("-$opt" "$OPTARG") ;;
@@ -3172,9 +3172,9 @@ resolve_dl_urls() {
     if [[ -z "$urls" ]]; then
         err "all urls got filtered out after processing [$dl_url]?"  # TODO: this would never happen right?
         return 1
-    elif [[ "$zort" == 1 ]] && ! is_single "$urls"; then
+    elif [[ -n "$zort" ]] && ! is_single "$urls"; then
         urls="$(tail -n1 <<< "$urls")"
-    elif [[ "$multi" != 1 ]] && ! is_single "$urls"; then
+    elif [[ -z "$multi" ]] && ! is_single "$urls"; then
         err "multiple urls found from [$loc] for pattern [$grep_tail], but expecting a single result:"
         err "$urls"
         return 1
@@ -3218,7 +3218,7 @@ install_from_any() {
     declare -a install_file_args
     while getopts 'sf:n:d:O:P:UDAI:' opt; do
         case "$opt" in
-            s) skipadd=TRUE ;;
+            s) skipadd=1 ;;
             f|n|d|O|P) install_file_args+=("-$opt" "$OPTARG") ;;
             U|D|A) install_file_args+=("-$opt") ;;
             I) id="$OPTARG" ;;
@@ -3305,15 +3305,14 @@ fetch_extract_tarball_from_git() {
 extract_tarball() {
     local opt standalone dir_only file_filter name_filter file dir OPTIND tmpdir
 
-    dir_only=0  # default to seeking for a single file
     while getopts 'SDf:n:' opt; do
         case "$opt" in
             S) readonly standalone=1 ;;
             D) dir_only=1 ;;
             f) readonly file_filter="$OPTARG"
-               dir_only=0 ;;
+               dir_only='' ;;
             n) readonly name_filter="$OPTARG"
-               dir_only=0 ;;
+               dir_only='' ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
@@ -3328,33 +3327,33 @@ extract_tarball() {
     fi
 
     is_f "$file" || return 1
-    [[ ( -n "$file_filter" || -n "$name_filter" ) && "$dir_only" == 1 ]] && { err "[fnD] options are mutually exclusive"; return 1; }
+    [[ ( -n "$file_filter" || -n "$name_filter" ) && -n "$dir_only" ]] && { err "[fnD] options are mutually exclusive"; return 1; }
     is_archive "$file" || { err "[$file] is not an archive, cannot decompress"; return 1; }
 
-    if [[ "$standalone" != 1 ]]; then
+    if [[ -z "$standalone" ]]; then
         tmpdir="$(mkt "tarball-extract")" || return 1
         exe "pushd -- $tmpdir" || return 1
     fi
 
     if [[ "$file" == *.tbz ]]; then  # TODO: aunpack can't unpack tbz
-        exe "tar -xjf '$file'" > /dev/null || { err "extracting [$file] failed w/ $?"; [[ "$standalone" != 1 ]] && popd; return 1; }
+        exe "tar -xjf '$file'" > /dev/null || { err "extracting [$file] failed w/ $?"; [[ -z "$standalone" ]] && popd; return 1; }
     else
-        exe "aunpack --extract --quiet '$file'" > /dev/null || { err "extracting [$file] failed w/ $?"; [[ "$standalone" != 1 ]] && popd; return 1; }
+        exe "aunpack --extract --quiet '$file'" > /dev/null || { err "extracting [$file] failed w/ $?"; [[ -z "$standalone" ]] && popd; return 1; }
     fi
 
-    exe "rm -f -- '$file'" || { [[ "$standalone" != 1 ]] && popd; return 1; }
+    exe "rm -f -- '$file'" || { [[ -z "$standalone" ]] && popd; return 1; }
 
-    dir="$(find "$(pwd -P)" -mindepth 1 -maxdepth 1 -type d)"  # do not verify -d $dir _yet_ - ok to fail if $dir_only != 1
-    [[ "$standalone" != 1 ]] && exe popd
+    dir="$(find "$(pwd -P)" -mindepth 1 -maxdepth 1 -type d)"  # do not verify -d $dir _yet_ - ok to fail if $dir_only is unset
+    [[ -z "$standalone" ]] && exe popd
 
-    if [[ "$dir_only" == 1 ]]; then
+    if [[ -n "$dir_only" ]]; then
         [[ -d "$dir" ]] || { err "couldn't find single extracted dir in extracted tarball in [$(pwd -P)]"; return 1; }
         echo "$dir"
         return 0
     fi
 
     # following is dir_only = 0, i.e. we're looking for a specific file (not a dir!) under extracted tarball...
-    [[ "$standalone" == 1 ]] && dir='.' || dir="$tmpdir"
+    [[ -n "$standalone" ]] && dir='.' || dir="$tmpdir"
 
     # TODO: support recursive extraction?
     if [[ -n "$file_filter" ]]; then
@@ -3603,7 +3602,7 @@ install_from_url() {
     declare -a opts
     while getopts 'sDAO:P:d:' opt; do
         case "$opt" in
-            s) skipadd=TRUE ;;
+            s) skipadd=1 ;;
             D|A) opts+=("-$opt") ;;
             O|P|d) opts+=("-$opt" "$OPTARG") ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
@@ -3679,12 +3678,12 @@ install_file() {
         case "$opt" in
             d) target="$OPTARG" ;;
             D) extract_opts+=("-$opt") ;;  # mnemonic: directory; ie we want the "whole directory" in case $file is tarball
-            U) noextract=TRUE ;;  # if, for whatever the reason, an archive/tarball should not be unpacked
+            U) noextract=1 ;;  # if, for whatever the reason, an archive/tarball should not be unpacked
             f|n) extract_opts+=("-$opt" "$OPTARG") ;;  # no use if -D or -U is used
             O) owner="$OPTARG" ;;  # chown
             P) perms="$OPTARG" ;;  # chmod
-            A) asis=TRUE       # install file as-is, do not derive method from mimetype;
-               noextract=TRUE ;;  # note -U is implied
+            A) asis=1       # install file as-is, do not derive method from mimetype;
+               noextract=1 ;;  # note -U is implied
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
@@ -7755,7 +7754,7 @@ _setup_snapper() {
 
         while getopts 'c' opt; do
             case "$opt" in
-                c) custom=TRUE ;;  # custom, pre-existing subvolume to use instead of snapper-created nested subvol
+                c) custom=1 ;;  # custom, pre-existing subvolume to use instead of snapper-created nested subvol
                 *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
             esac
         done
@@ -7905,12 +7904,12 @@ choose_step() {
        esac
     fi
 
-    if [[ "$BOOTSTRAP_LAUNCHER_TAG" != Y && ( "$MODE" -eq 1 || "$LOGGING_LVL" -ge 20 ) ]] && cmd_avail script; then
+    if [[ -z "$BOOTSTRAP_LAUNCHER_TAG" && ( "$MODE" -eq 1 || "$LOGGING_LVL" -ge 20 ) ]] && cmd_avail script; then
         report "restarting logic via [script] to capture terminal output; sudo passwd will be asked again..."
         sleep 3
         #report "running [script --flush --quiet --return --log-out '$SCRIPT_LOG' --command 'BOOTSTRAP_LAUNCHER_TAG=Y MODE=$MODE $0 ${ORIG_OPTS[*]}']"
         script --flush --quiet --return --log-out "$SCRIPT_LOG" \
-            --command "BOOTSTRAP_LAUNCHER_TAG=Y MODE=$MODE $0 ${ORIG_OPTS[*]}"
+            --command "BOOTSTRAP_LAUNCHER_TAG=1 MODE=$MODE $0 ${ORIG_OPTS[*]}"
         local e=$?
 
         # ways to clean up $script output:
@@ -9207,7 +9206,7 @@ configure_updatedb() {
         for i in "${values[@]}"; do
             [[ "$line" =~ ([[:space:]]|^)"$i"([[:space:]]|$) ]] && continue  # path already included; note quoted part is matched literally
             line+="${line:+ }$i"
-            modified=TRUE
+            modified=1
         done
 
         if [[ -n "$modified" ]]; then
@@ -9738,7 +9737,7 @@ exe() {
     eval "$cmd"
     readonly exit_sig=$?
 
-    if [[ "$ignore_errs" != 1 ]] && ! list_contains "$exit_sig" "${ok_codes[@]}"; then
+    if [[ -z "$ignore_errs" ]] && ! list_contains "$exit_sig" "${ok_codes[@]}"; then
         if [[ "$LOGGING_LVL" -ge 1 ]]; then
             echo -e "    ERR CMD: [$cmd] (exit code [$exit_sig])" >> "$EXECUTION_LOG"
             echo -e "        LOC: [$(pwd -P)]" >> "$EXECUTION_LOG"
@@ -9749,7 +9748,7 @@ exe() {
     fi
 
     [[ "$LOGGING_LVL" -ge 10 ]] && echo "OK CMD: $cmd" >> "$EXECUTION_LOG"
-    [[ "$retain_code" == 1 ]] && return $exit_sig || return 0
+    [[ -n "$retain_code" ]] && return $exit_sig || return 0
 }
 
 
@@ -9798,7 +9797,7 @@ select_items() {
         local opts out
 
         opts="$FZF_DEFAULT_OPTS --height 50%"
-        [[ "$is_single_selection" -eq 1 ]] && opts+=' --no-multi' || opts+=' --multi'
+        [[ -n "$is_single_selection" ]] && opts+=' --no-multi' || opts+=' --multi'
 
         out="$(printf '%s\n' "${options[@]}" | FZF_DEFAULT_OPTS="$opts" fzf --header "$hdr")" || return 1
         mapfile -t __SELECTED_ITEMS <<< "$out"
@@ -9820,7 +9819,7 @@ select_items() {
             if [[ "$msg" ]]; then echo "$msg"; fi
         }
 
-        if [[ "$is_single_selection" -eq 1 ]]; then
+        if [[ -n "$is_single_selection" ]]; then
             readonly prompt="Check an option, only 1 item can be selected (again to uncheck, ENTER when done): "
         else
             readonly prompt="Check an option, multiple items allowed (again to uncheck, ENTER when done): "
@@ -9832,7 +9831,7 @@ select_items() {
             { msg="${COLORS[RED]}Invalid option: ${COLORS[BOLD]}${num}${COLORS[OFF]}"; continue; }
             ((num--)); msg="[${COLORS[YELLOW]}${COLORS[BOLD]}${options[num]}${COLORS[OFF]}] was ${choices[num]:+un}checked"
 
-            if [[ "$is_single_selection" -eq 1 ]]; then
+            if [[ -n "$is_single_selection" ]]; then
                 # un-select others to enforce single item only:
                 for i in "${!choices[@]}"; do
                     [[ "$i" -ne "$num" ]] && choices[i]=''
@@ -10163,7 +10162,7 @@ create_link() {
     target="$2"
 
     declare -a srcs
-    if [[ "$contents" -eq 1 ]]; then
+    if [[ -n "$contents" ]]; then
         [[ -d "$src" ]] || { err "source [$src] should be a dir, but is [$(file_type "$src")]"; return 1; }
         [[ -d "$target" ]] || { err "with -c opt, target [$target] needs to be a dir, but is [$(file_type "$target")]"; return 1; }
         [[ "$target" != */ ]] && target+='/'
@@ -10526,7 +10525,7 @@ is_positive() {
 
 
 is_noninteractive() {
-    [[ "$NON_INTERACTIVE" -eq 1 ]]
+    [[ -n "$NON_INTERACTIVE" ]]
 }
 
 
@@ -10557,9 +10556,9 @@ is_f() {
 
     while getopts 'nxqm:' opt; do
         case "$opt" in
-            n) nonempty=TRUE ;;
-            x) executable=TRUE ;;
-            q) quiet=TRUE ;;
+            n) nonempty=1 ;;
+            x) executable=1 ;;
+            q) quiet=1 ;;
             m) msg="$OPTARG" ;;  # additional message to print on failure
             *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
         esac
@@ -10590,8 +10589,8 @@ is_d() {
 
     while getopts 'nqm:' opt; do
         case "$opt" in
-            n) nonempty=TRUE ;;
-            q) quiet=TRUE ;;
+            n) nonempty=1 ;;
+            q) quiet=1 ;;
             m) msg="$OPTARG" ;;  # additional message to print on failure
             *) fail "unexpected opt [$opt] passed to ${FUNCNAME[0]}()" ;;
         esac
@@ -10783,7 +10782,7 @@ popd() {
 
 # shellcheck disable=SC2329
 cleanup() {
-    [[ "$__CLEANUP_EXECUTED_MARKER" == 1 || -z "$MODE" ]] && return  # don't invoke more than once.
+    [[ -n "$__CLEANUP_EXECUTED_MARKER" || -z "$MODE" ]] && return  # don't invoke more than once.
 
     [[ -s "$NPMRC_BAK" ]] && exe "mv -- '$NPMRC_BAK' $HOME/.npmrc"   # move back
 
