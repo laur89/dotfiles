@@ -8566,11 +8566,11 @@ enable_network_manager() {
             || { err "SERVER_IP and/or NM_DNS_CONNECTIONS not defined in [$PRIVATE_ENV], skipping per-connection DNS config"; return 1; }
         check_progs_installed  nmcli || return 1
         for i in "${NM_DNS_CONNECTIONS[@]}"; do
-            if nmcli -f NAME connection show | grep -qFw "$i"; then  # verify connection has been set up/exists
-                exe "nmcli con mod $i ipv4.dns '$SERVER_IP  1.1.1.1  8.8.8.8'" || err "dns addition for connection [$i] failed w/ $?"
+            if nmcli -g NAME connection show | grep -qFx -- "$i"; then  # verify connection has been set up/exists
+                exe "nmcli con mod '$i' ipv4.dns '$SERVER_IP  1.1.1.1  8.8.8.8'" || err "dns addition for connection [$i] failed w/ $?"
                 # also ignore ipv6-provided (RA/DHCPv6) DNS servers, otherwise those'd still get used next to ours;
                 # note changes are applied on next connection (re)activation:
-                exe "nmcli con mod $i ipv4.ignore-auto-dns yes ipv6.ignore-auto-dns yes" || err "setting dns ignore-auto-dns for connection [$i] failed w/ $?"
+                exe "nmcli con mod '$i' ipv4.ignore-auto-dns yes ipv6.ignore-auto-dns yes" || err "setting dns ignore-auto-dns for connection [$i] failed w/ $?"
             else
                 err "NM connection [$i] does not exist; either create it or remove from install script"
             fi
