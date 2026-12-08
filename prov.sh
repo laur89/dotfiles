@@ -6698,6 +6698,9 @@ install_YCM() {  # the quick-and-not-dirty install.py way
 install_fonts() {
     report "installing fonts..."
 
+    # pre-accept the EULA, as otherwise ttf-mscorefonts-installer prompts, or fails in non-interactive mode:
+    exe "echo 'ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true' | sudo debconf-set-selections"
+
     # TODO: many x11 fonts!
     install_block '
         fonts-noto
