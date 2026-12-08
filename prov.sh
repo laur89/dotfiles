@@ -5808,7 +5808,7 @@ install_keybase() {
 #
 # for build hints, see https://github.com/Raymo111/i3lock-color/blob/master/build.sh
 build_i3lock() {
-    local tmpdir repo ver
+    local tmpdir repo ver sha
     local -a deps
 
     repo='https://github.com/Raymo111/i3lock-color'
@@ -5820,7 +5820,8 @@ build_i3lock() {
     # clone the repository
     tmpdir="$(_clone_tmp i3lock "$repo")" || return 1
     # create tag so a non-debug version is built:
-    exe "git -C '$tmpdir' tag -f 'git-$(git -C '$tmpdir' rev-parse --short HEAD)'" || return 1
+    sha="$(git -C "$tmpdir" rev-parse --short HEAD)" || return 1
+    exe "git -C '$tmpdir' tag -f 'git-$sha'" || return 1
 
     report 'building i3lock...'
     # as per project's build.sh, configure is ran from a build/ subdir, w/ --disable-sanitizers:
