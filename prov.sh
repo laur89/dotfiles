@@ -53,6 +53,8 @@ readonly USER_AGENT='Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Gecko/20100101 Fi
 #------------------------
 #--- Global Variables ---
 #------------------------
+# convention for boolean flags (globals & locals alike): true is 1, false is ''/unset;
+# always test w/ [[ -n/-z ]]. never use 0 for false, as it'd test as true!
 __SELECTED_ITEMS=''  # only select_items() *writes* into this one.
 PROFILE=''           # work || personal
 ALLOW_OFFLINE=''     # whether script is allowed to run when we're offline
