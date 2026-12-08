@@ -839,11 +839,12 @@ setup_gnome_keyring_pam_module() {
     is_f "$f" || return 1
     install_block 'libpam-gnome-keyring' || return 1  # PAM module to unlock the GNOME keyring upon login
 
-    if ! grep -Eq '^auth\s+optional\s+pam_gnome_keyring.so' "$f"; then
+    # note also check the common-* files login @includes, as the pkg's pam-auth-update profile may add them there:
+    if ! grep -Eqs '^auth\s+optional\s+pam_gnome_keyring.so' "$f" /etc/pam.d/common-auth; then
         exe "echo 'auth       optional     pam_gnome_keyring.so' | sudo tee -a '$f' > /dev/null"
     fi
 
-    if ! grep -Eq '^session\s+optional\s+pam_gnome_keyring.so\s+auto_start' "$f"; then
+    if ! grep -Eqs '^session\s+optional\s+pam_gnome_keyring.so\s+auto_start' "$f" /etc/pam.d/common-session; then
         exe "echo 'session    optional     pam_gnome_keyring.so auto_start' | sudo tee -a '$f' > /dev/null"
     fi
 
