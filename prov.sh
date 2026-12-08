@@ -4638,9 +4638,13 @@ install_ytdl() {  # https://github.com/yt-dlp/yt-dlp
 # - fence -m --fence-log-file /tmp/fence.log -- claude
 install_fence() {  # https://github.com/fencesandbox/fence
     install_bin_from_git -N fence fencesandbox/fence '_Linux_x86_64.tar.gz'
+    (( $? == 1 )) && return 1  # 2 = already installed
 
     # verify no features we care about are unavail:
-    fence --linux-features | grep -v 'eBPF monitor' | grep unavailable && err 'some fence features unavail, run [fence --linux-features]'
+    if fence --linux-features | grep -v 'eBPF monitor' | grep unavailable > /dev/null; then  # no -q, as w/ pipefail early exit could SIGPIPE the writer
+        err 'some fence features unavail, run [fence --linux-features]'
+        return 1
+    fi
 }
 
 
