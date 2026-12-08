@@ -22,6 +22,22 @@
 #   - https://gitlab.com/folliehiyuki/sysconfig
 #   - not really ansible, but interesting source: https://github.com/alexmyczko/autoexec.bat
 #
+# Conventions (read before adding/changing functions):
+# - global shell opts: pipefail, nullglob & extglob are on; set -e/-u are not. so:
+#   - an unmatched glob expands to nothing, e.g. `for f in "$dir/"*` may loop zero times;
+#   - don't pipe large output into an early-exiting reader, e.g. `dmesg | grep -q`, as the
+#     writer's SIGPIPE fails the pipeline; capture the output first and grep that instead.
+# - return codes: 0 - ok; 1 - failure; 2 - (for install_*/fetch_* & co.) already
+#   installed/up-to-date, i.e. skipped (see is_installed()). when a callee may return 2,
+#   propagate it w/ `|| return`, don't remap it via `|| return 1`.
+# - err() & report() print to stderr ($1 msg); fail() is err() + exit 1. their optional
+#   $2 is the caller name to print, or -N to attribute the msg N stack frames further up
+#   than err()'s caller, e.g. a helper validating its args uses -1 to name its own caller.
+# - exe() eval's its single cmd *string* arg, so quote values inside it; it logs the cmd,
+#   and returns the cmd's exit code. see its header for -i/-c/-r/-s opts.
+# - install apt pkgs via install_block(), see its header.
+# - sourcing this file only defines functions & globals (the bats tests in test/ rely on it).
+#
 #------------------------
 #---   Configuration  ---
 #------------------------
@@ -2360,6 +2376,17 @@ _verify_key_fprs() {
 }
 
 
+# install an apt signing key & a deb822 .sources file for given repo
+#
+# -k srv    - $2 is a keyserver; srv is the key id to receive from it
+# -g        - $2 is a file containing the PGP key among other content, e.g. an installer script
+# -f fprs   - comma-separated fingerprints the key needs to match
+# -a        - limit the source to amd64 arch
+# $1        - source/key name
+# $2        - key url (or keyserver, w/ -k); may be comma-separated list
+# $3        - URIs:
+# $4        - Suites:; if it ends w/ a slash, it's a path & $5 must be empty
+# $5        - Components:
 create_apt_source() {
     local name key_url uris suites components keyfile keyfiles
     local f target_src k i c grp_ptrn arch fprs opt OPTIND
@@ -3099,6 +3126,8 @@ _git_rls_asset_checksum() {
 
 
 # common logic for both fetch_release_from_{git,any}()
+#
+# returns 2 if given version is already installed (unless -s)
 # TODO: as of '25 only user is fetch_release_from_git()
 #
 # TODO: try to add install logic/flow path in here??
@@ -3173,6 +3202,16 @@ verify_checksum() {
 }
 
 
+# scrape download url(s) from given page & print them
+#
+# -H attr   - html attribute holding the url; defaults to 'href'
+# -M        - allow multiple (newline-separated) results
+# -S        - if multiple results, print only the largest one as per version sort
+# -E regex  - exclude matching urls
+# $1        - page url
+# $2        - regex the url needs to end with (grep -P)
+#
+# returns 1 if no urls were found, or multiple were found w/o -M nor -S
 resolve_dl_urls() {
     local opt OPTIND multi zort excluded attr loc grep_tail page dl_url urls domain u
 
@@ -3598,6 +3637,11 @@ build_ueberzugpp() {  # https://github.com/jstkdng/ueberzugpp#build-from-source
 }
 
 
+# resolve & print a version string for given download url, derived from its response
+# headers (etag, or last redirect location, or content-disposition filename); intended to
+# be passed to is_installed() & add_to_dl_log(), so it needs not be a semantic version.
+#
+# $1 - download url
 resolve_ver() {
     local url hdrs ver
 
@@ -3726,6 +3770,20 @@ install_from_url_shell() {
 }
 
 
+# install given file/dir; the method depends on its mime type (unless -A):
+# text & executable files are `install`ed into the target dir, .debs are apt-installed,
+# archives are extracted first (unless -U), dirs are moved under target dir.
+# installs under $HOME are chowned to $USER, unless -O is given.
+#
+# -d dir    - target dir; defaults to /usr/local/bin
+# -D        - install the whole dir extracted from archive $1 (requires $2)
+# -U        - don't extract archive
+# -A        - install as-is, as a text file; implies -U
+# -f, -n    - see extract_tarball(); exclusive w/ -D, -U & -A
+# -O owner  - chown -R installed node
+# -P perms  - chmod -R installed node
+# $1        - file or dir to install
+# $2        - optional name to install it as; required for dirs
 install_file() {
     local opt OPTIND ftype target noextract owner perms file name asis
     local -a extract_opts
@@ -7600,6 +7658,8 @@ install_from_flatpak() {
 # !! make sure guest additions CD is inserted: @ host: Devices->Insert Guest Additions CD...
 #
 # see https://www.virtualbox.org/manual/ch04.html#additions-linux
+#
+# returns 2 if additions' version is already installed
 install_vbox_guest() {
     local tmp_mount bin label
 
@@ -9526,6 +9586,11 @@ EOF
 }
 
 
+# record given item's version as installed in $GIT_RLS_LOG (replacing its previous
+# entry), so is_installed() can skip it next time.
+#
+# $1 - item id
+# $2 - version
 add_to_dl_log() {
     local id="$1" ver="$2"
 
@@ -9568,6 +9633,13 @@ dl_log_commit() {
 }
 
 
+# whether given version of given item has already been installed, as per $GIT_RLS_LOG;
+# typically used as `is_installed "$ver" "$id" && return 2`
+#
+# $1 - version
+# $2 - item id, e.g. git user/repo
+#
+# returns 0 if installed, 1 if not, 2 on bad args
 is_installed() {
     local ver="$1" id="$2"
 
@@ -9581,6 +9653,9 @@ is_installed() {
 }
 
 
+# whether given apt package is installed
+#
+# $1 - package name
 is_pkg_installed() {
     # TODO: consider considerably faster [[ "$(dpkg-query -Wf '${db:Status-Status}' "$*" 2>/dev/null)" == installed ]]
     #       or:
@@ -9635,6 +9710,12 @@ get_git_sha() {
 # UTILS (contains no setup-related logic)
 ###################
 
+# prompt for y/n; returns 0 on yes, 1 on no or EOF.
+# if is_noninteractive, then reads w/ a timeout and falls back to the -d default.
+#
+# -d Y|N  - default answer, only used in non-interactive mode
+# -t sec  - read timeout in non-interactive mode; defaults to 2
+# $1      - optional question to print
 confirm() {
     local msg yno opt OPTIND default timeout
 
@@ -9674,6 +9755,7 @@ confirm() {
 }
 
 
+# err() & exit 1; see Conventions at the top for $2
 fail() {
     local msg caller_name
 
@@ -9693,6 +9775,7 @@ fail() {
 
 
 
+# print error msg to stderr (& execution log); see Conventions at the top for $2
 err() {
     local msg caller_name
 
@@ -9710,6 +9793,7 @@ err() {
 }
 
 
+# print info msg to stderr (& execution log); see Conventions at the top for $2
 report() {
     local msg caller_name
 
@@ -10103,6 +10187,8 @@ is_native() {
 
 
 # whether we're using BTRFS
+#
+# returns 2 if /etc/fstab is missing or empty, i.e. undeterminable
 #
 # TODO: depend on fstab or /run/systemd/generator/ contents?
 is_btrfs() {
@@ -10646,6 +10732,14 @@ funname() {
 }
 
 
+# whether all given paths are (non-empty/executable) files; checked via sudo.
+# prints err for each failing path, unless -q.
+#
+# -n      - file needs to be non-empty
+# -x      - file needs to be executable
+# -q      - quiet, don't print errors
+# -m msg  - additional message to print on failure
+# $@      - paths to check
 is_f() {
     local opt nonempty executable msg quiet OPTIND f e m
 
@@ -10679,6 +10773,13 @@ is_f() {
 }
 
 
+# whether all given paths are (non-empty) dirs; checked via sudo.
+# prints err for each failing path, unless -q.
+#
+# -n      - dir needs to be non-empty
+# -q      - quiet, don't print errors
+# -m msg  - additional message to print on failure
+# $@      - paths to check
 is_d() {
     local opt nonempty msg quiet OPTIND d e m
 
@@ -10830,6 +10931,9 @@ file_type() {
 }
 
 
+# create a new tempdir under $TMP_DIR & print its path
+#
+# $1 - optional name template; may contain a parent path, which is created under $TMP_DIR
 mkt() {
     local template parent tmpdir
     template="${1:-.mktemp}"
