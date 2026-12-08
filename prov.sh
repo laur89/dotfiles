@@ -10263,7 +10263,8 @@ create_link() {
         fi
 
         $sudo test -h "$trgt" && exe "${sudo:+$sudo }rm -- '$trgt'"  # only remove $trgt if it's already a symlink
-        exe "${sudo:+$sudo }ln -s -- '$node' '$trgt'" || e=1
+        # -T: fail if $trgt is a real dir, instead of creating the link inside it:
+        exe "${sudo:+$sudo }ln -sT -- '$node' '$trgt'" || e=1
     done
 
     return "${e:-0}"
