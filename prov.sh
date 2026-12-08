@@ -3778,18 +3778,18 @@ install_file() {
         'text/plain; charset='*)  # same as executable/binary logic, but do not set executable flag
             _rename_f || return 1
             exe "sudo install -m644 -C --group=$USER '$file' '$target'" || return 1
-            _owner_perms ;;
+            _owner_perms || return 1 ;;
         *'inode/directory; charset=binary')
             [[ -z "$name" ]] && { err "[name] arg needs to be provided when installing a directory"; return 1; }
             _rename_f || return 1
             [[ ! -e "$target/$name" ]] || exe "sudo rm -rf -- '$target/$name'" || return 1  # rm previous installation
             exe "chmod -- 'go+X' '$file'" || return 1  # make sure _everyone_ have _root_ dir listing access; non-recursive!
             exe "sudo mv -- '$file' '$target/'" || return 1
-            _owner_perms ;;
+            _owner_perms || return 1 ;;
         *'executable; charset=binary' | 'text/x-shellscript; charset='* | 'text/x-perl; charset='* | 'text/x-script.python; charset='*)
             _rename_f || return 1
             exe "sudo install -m754 -C --group=$USER '$file' '$target'" || return 1
-            _owner_perms ;;
+            _owner_perms || return 1 ;;
         *'debian.binary-package; charset=binary')
             exe "sudo ${APT_ENVS:+$APT_ENVS }apt-get ${APT_OPTS:+$APT_OPTS }install '$file'" || { err "apt-get installing [$file] failed"; return 1; }
             exe "rm -f -- '$file'" ;;
