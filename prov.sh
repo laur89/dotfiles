@@ -7108,6 +7108,7 @@ install_from_repo() {
                  # used for network access by gpg, gpgsm, and dirmngr-client, among other tools
         #direnv  # commented out as it might conflict w/ mise: https://mise.jdx.dev/direnv.html
         bash-completion  # extra bash completions; https://github.com/scop/bash-completion
+        bats  # bash tests  # https://github.com/bats-core/bats-core
     )
 
 
