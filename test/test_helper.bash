@@ -1,0 +1,18 @@
+# shellcheck shell=bash
+#
+# Common setup for the bats suites; load w/ `load test_helper`.
+# prov.sh is sourced, which only defines its functions & globals (see its entry
+# point), so nothing gets installed.
+
+bats_require_minimum_version 1.5.0  # for run's flags
+
+_common_setup() {
+    # shellcheck source=../prov.sh
+    source "$BATS_TEST_DIRNAME/../prov.sh"
+    # shellcheck disable=SC2034  # read by prov.sh functions
+    TMP_DIR="$BATS_TEST_TMPDIR"
+    export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"  # e.g. prune_stale_installs' manifests
+    cd "$BATS_TEST_TMPDIR" || return 1
+    # helpers like is_f() check paths via `sudo test`; tests only touch their own files:
+    sudo() { "$@"; }
+}

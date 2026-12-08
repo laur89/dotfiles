@@ -1,21 +1,15 @@
 #!/usr/bin/env bats
 #
-# Unit tests for prov.sh's self-contained helpers. prov.sh is sourced, which only
-# defines its functions & globals (see its entry point), so nothing gets installed.
+# Unit tests for prov.sh's installation helpers.
 #
-# usage: bats test/prov.bats
+# usage: bats test/   (all suites)
 #
 # shellcheck disable=SC2034  # globals set here are read by the prov.sh functions under test
 
-bats_require_minimum_version 1.5.0  # for run's flags
+load test_helper
 
 setup() {
-    # shellcheck source=../prov.sh
-    source "$BATS_TEST_DIRNAME/../prov.sh"
-    TMP_DIR="$BATS_TEST_TMPDIR"
-    cd "$BATS_TEST_TMPDIR" || return 1
-    # helpers like is_f() check paths via `sudo test`; tests only touch their own files:
-    sudo() { "$@"; }
+    _common_setup
 }
 
 

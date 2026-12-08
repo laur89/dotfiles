@@ -21,4 +21,4 @@ jobs:
           bats --version
 
       - name: bats
-        run: bats test/prov.bats
+        run: bats test/
