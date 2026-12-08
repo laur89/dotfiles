@@ -10194,16 +10194,23 @@ is_efi() {
 
 # from https://wiki.debian.org/SecureBoot#Has_the_system_booted_via_Secure_Boot.3F
 # and https://wiki.debian.org/SecureBoot/VirtualMachine#Checking_if_secure_boot_is_active
+#
+# note command outputs are captured before grepping, as w/ pipefail an early `grep -q` exit
+# could fail the pipeline via SIGPIPE in the writer.
 is_secure_boot() {
+    local out
     if cmd_avail mokutil; then
-        [[ "$(mokutil --sb-state)" == 'SecureBoot enabled' ]]
+        out="$(mokutil --sb-state 2>/dev/null)"
+        [[ "$out" == 'SecureBoot enabled'* ]]  # may be followed by more lines, e.g. on shim validation state
     elif cmd_avail bootctl; then
-        bootctl 2>/dev/null | grep -Eiq '^\s*secure boot:\s*enabled'
+        out="$(bootctl 2>/dev/null)"
+        grep -Eiq '^\s*secure boot:\s*enabled' <<< "$out"
     else
         # TODO: this seems to be broken as of '26, at least when uptime is 3d+; only relevant messages are:
         #       > Bluetooth: hci0: Secure boot is enabled
         #       > integrity: Loaded X.509 cert 'Debian Secure Boot CA:
-        sudo dmesg | grep -Eiq 'secureboot: secure boot enabled'  # note need to exec as root as allow_user_run_dmesg() has not been set up yet
+        out="$(sudo dmesg)"  # note need to exec as root as allow_user_run_dmesg() has not been set up yet
+        grep -Eiq 'secureboot: secure boot enabled' <<< "$out"
     fi
 }
 
