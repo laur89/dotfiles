@@ -218,7 +218,7 @@ check_dependencies() {
 
 
 install_acpi_events() {
-    local file dir  acpi_target  acpi_src  tmpfile
+    local file dir  acpi_target  acpi_src
     local -a installed=()
 
     readonly acpi_target='/etc/acpi/events'
@@ -240,9 +240,7 @@ install_acpi_events() {
         for file in "$dir/"*; do
             [[ -f "$file" ]] || continue  # TODO: how to validate acpi event files? what are the rules?
             installed+=("$acpi_target/$(basename -- "$file")")
-            tmpfile="$TMP_DIR/.acpi_setup-$RANDOM"
-            exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
-            exe "sudo install -m644 -CT '$tmpfile' '$acpi_target/$(basename -- "$file")'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
+            _var_expand_install -sT "$file" "$acpi_target/$(basename -- "$file")" || return 1
         done
     done
 
@@ -253,7 +251,7 @@ install_acpi_events() {
 
 
 setup_udev() {
-    local udev_src udev_target file dir tmpfile
+    local udev_src udev_target file dir
     local -a installed=()
 
     readonly udev_target='/etc/udev/rules.d'
@@ -275,11 +273,9 @@ setup_udev() {
         for file in "$dir/"*; do
             [[ -s "$file" && "$file" == *.rules ]] || continue  # note we require '.rules' suffix
             installed+=("$udev_target/$(basename -- "$file")")
-            tmpfile="$TMP_DIR/.udev_setup-$RANDOM"
-            exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
             # note names are resolved only at event time, as e.g. groups referenced might not exist yet:
-            exe "udevadm verify --resolve-names=late --no-style '$tmpfile'" || { err "[$file] failed udev rules validation, not installing it"; continue; }
-            exe "sudo install -m644 -CT '$tmpfile' '$udev_target/$(basename -- "$file")'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
+            _var_expand_install -sT -V 'udevadm verify --resolve-names=late --no-style' \
+                "$file" "$udev_target/$(basename -- "$file")" || { (( $? == 2 )) && continue; return 1; }
         done
     done
 
@@ -445,7 +441,7 @@ _setup_lieer_account() {
 # TODO: how does it compare to monit that debian appears to mention? https://www.debian.org/releases/trixie/release-notes/upgrading.en.html#stop-monitoring-systems
 #       nope, monit is general process moniror, see https://mmonit.com/
 setup_needrestart() {
-    local target_confdir src_dirs file dir tmpfile filename
+    local target_confdir src_dirs file dir filename
 
     readonly target_confdir='/etc/needrestart/conf.d'
     src_dirs=(
@@ -465,11 +461,8 @@ setup_needrestart() {
         for file in "$dir/"*; do
             [[ -s "$file" && "$file" =~ \.(conf)$ ]] || continue  # note we require certain suffix
             filename="$(basename -- "$file")"
-            filename="${filename/\{USER_PLACEHOLDER\}/$USER}"  # replace the placeholder in filename in case it's templated servicefile
-
-            tmpfile="$TMP_DIR/.needrestart_setup-$filename"
-            exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || { err "sed-ing needrestart file [$file] failed"; continue; }
-            exe "sudo install -m644 -CT '$tmpfile' '$target_confdir/$filename'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
+            filename="$(_var_expand <<< "$filename")"  # replace the placeholder in filename in case it's templated servicefile
+            _var_expand_install -sT "$file" "$target_confdir/$filename" || return 1
         done
     done
 }
@@ -494,16 +487,27 @@ setup_logind() {
 }
 
 
+# expands our placeholders in given file(s) (or stdin if none given) to stdout.
+# note $EUID is our regular user's, as this script refuses to run as root.
+_var_expand() {
+    sed --follow-symlinks -e "s/{USER_PLACEHOLDER}/$USER/g" -e "s/{UID_PLACEHOLDER}/$EUID/g" "$@"
+}
+
+
+# usage: _var_expand_install [-s] [-D|-T] [-m perms] [-V validate_cmd] infile dest
+#   -V: command validating the var-expanded tmpfile (appended as its last arg)
+#       before installing; returns 2 if validation fails.
 _var_expand_install() {
-    local OPTIND opt sudo install_opts perms in dest tmpfile
+    local OPTIND opt sudo install_opts perms validate_cmd in dest tmpfile
 
     install_opts='-C'
     perms=644  # default
-    while getopts 'sDTm:' opt; do
+    while getopts 'sDTm:V:' opt; do
         case "$opt" in
             s) sudo=TRUE ;;
             D|T) install_opts+="$opt" ;;
             m) perms="$OPTARG" ;;
+            V) validate_cmd="$OPTARG" ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
@@ -519,7 +523,10 @@ _var_expand_install() {
         [[ -e "$dest" ]] && { err "dest [$dest] is not a dir, but exists and is [$(file_type "$dest")]"; return 1; }
         [[ "$install_opts" != *D* ]] && { err "dest [$dest] is not a dir and -D flag not provided"; return 1; }
     fi
-    exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$in' >| '$tmpfile'" || { err "sed-ing file [$in] failed"; return 1; }
+    exe "_var_expand '$in' >| '$tmpfile'" || { err "expanding vars in [$in] failed"; return 1; }
+    if [[ -n "$validate_cmd" ]]; then
+        exe "$validate_cmd '$tmpfile'" || { err "[$in] failed validation [$validate_cmd], not installing it"; rm -- "$tmpfile"; return 2; }
+    fi
     exe "${sudo:+sudo }install -m$perms $install_opts '$tmpfile' '$dest'" || { err "installing [$in] to [$dest] failed"; return 1; }
     rm -- "$tmpfile"
     return 0
@@ -615,19 +622,6 @@ setup_systemd() {
         fi
     }
 
-    __var_expand_move() {
-        local sudo inf outf
-        [[ "$1" == -s ]] && { shift; readonly sudo=sudo; }
-        inf="$1"; outf="$2"
-
-        is_f -n "$inf" || return 1
-        # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
-        # note $EUID is our regular user's, as this script refuses to run as root:
-        $sudo ${sudo:+-C64} install -CTm644 <(sed --follow-symlinks -e "s/{USER_PLACEHOLDER}/$USER/g" -e "s/{UID_PLACEHOLDER}/$EUID/g" "$inf") \
-            "$outf" || { err "${sudo:+sudo-}installing [$inf] to [$outf] failed w/ $?"; return 1; }
-        return 0
-    }
-
     # warn-only, as it also fails if e.g. a unit's executable isn't installed (yet):
     __verify_unit() {
         local inf="$1" unit="$2" user="$3" sudo=sudo d out
@@ -637,7 +631,7 @@ setup_systemd() {
         # checked w/ the caller's perms, and some are only executable by their service user:
         [[ -n "$user" ]] && unset sudo
         d="$(mkt sysd-verify)" || return 0
-        sed -e "s/{USER_PLACEHOLDER}/$USER/g" -e "s/{UID_PLACEHOLDER}/$EUID/g" "$inf" > "$d/$unit" \
+        _var_expand "$inf" > "$d/$unit" \
             && out="$($sudo systemd-analyze ${user:+--user} verify --man=no -- "$d/$unit" 2>&1)" \
             || err "[$unit] failed [systemd-analyze verify], installing anyway:\n$out"
         rm -rf -- "$d"
@@ -674,7 +668,7 @@ setup_systemd() {
         is_d -nq "$dir" || return 1
         for node in "$dir/"*; do
             unit="$(basename -- "$node")"  # or  unit=${node##*/}
-            unit="${unit/\{USER_PLACEHOLDER\}/$USER}"  # replace the placeholder in filename in case it's templated servicefile
+            unit="$(_var_expand <<< "$unit")"  # replace the placeholder in filename in case it's templated servicefile
 
             # valid systemd units listed @ https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
             # as of '25 they are (ctrl+f following line in above page): ".service", ".socket", ".device", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice", or ".scope".
@@ -682,7 +676,7 @@ setup_systemd() {
             if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then
                 __verify_unit "$node" "$unit" "$user"
                 __installed "$tdir/$unit"
-                __var_expand_move $sudo "$node" "$tdir/$unit" || continue
+                _var_expand_install $sudo -T "$node" "$tdir/$unit" || continue
                 __clean_links_and_enable $user "$unit" "$tdir"
             elif [[ "$node" == *.d ]] && is_d -nq "$node"; then
                 t="$tdir/$unit"
@@ -690,7 +684,7 @@ setup_systemd() {
                     [[ "$f" == *.conf ]] && is_f -n "$f" || continue  # note we require certain suffix
                     __installed "$t/$(basename -- "$f")"
                     ensure_d $sudo "$t" || continue
-                    __var_expand_move $sudo "$f" "$t/$(basename -- "$f")" || continue  # or  ${f##*/}
+                    _var_expand_install $sudo -T "$f" "$t/$(basename -- "$f")" || continue  # or  ${f##*/}
                 done
             fi
         done
@@ -730,7 +724,7 @@ setup_systemd() {
     exe 'systemctl --user daemon-reload'  # --user flag manages the user services under ~/.config/systemd/user/
     exe 'sudo systemctl daemon-reload'
 
-    unset __var_expand_move __process __clean_links_and_enable __unit_links __verify_unit __installed __disable_stale
+    unset __process __clean_links_and_enable __unit_links __verify_unit __installed __disable_stale
 }
 
 
@@ -932,18 +926,15 @@ setup_hosts() {
 
 
 setup_sudoers() {
-    local sudoers_dest file tmpfile
+    local sudoers_dest file
 
     sudoers_dest='/etc/sudoers.d'
     file="$CZ_DOTFILES/config_files/00_sudoers_first"
-    tmpfile="$TMP_DIR/sudoers-$RANDOM"
 
     is_d -m 'skipping sudoers file installation' "$sudoers_dest" || return 1
     is_f -m "won't install it" "$file" || return 1
 
-    exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
-    exe "sudo visudo -cqf '$tmpfile'" || { err "[$tmpfile] failed sudoers syntax check, not installing it"; return 1; }
-    exe "sudo install -m440 -CT '$tmpfile' '$sudoers_dest/sudoers'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
+    _var_expand_install -sT -m440 -V 'sudo visudo -cqf' "$file" "$sudoers_dest/sudoers"
 }
 
 
@@ -1013,19 +1004,16 @@ setup_apt_dpkg() {
 # symlinked crontabs don't work!
 # TODO: DEPRECATED
 setup_crontab() {
-    local cron_dir weekly_crondir tmpfile file i
+    local cron_dir weekly_crondir file i
 
     readonly cron_dir='/etc/cron.d'  # where crontab will be installed at
-    readonly tmpfile="$TMP_DIR/.crontab-$RANDOM"
     readonly file="$CZ_DOTFILES/config_files/crontab"
     readonly weekly_crondir='/etc/cron.weekly'
 
     is_d -m 'skipping crontab installation' "$cron_dir" || return 1
 
     if is_f -m "won't install it" "$file"; then
-        exe "sed --follow-symlinks 's/{USER_PLACEHOLDER}/$USER/g' '$file' >| '$tmpfile'" || return 1
-        exe "sudo install -m644 -CT '$tmpfile' '$cron_dir/$(basename -- "$file")'" || { err "installing [$tmpfile] failed w/ $?"; return 1; }
-        exe "rm -- '$tmpfile'"
+        _var_expand_install -sT "$file" "$cron_dir/$(basename -- "$file")" || return 1
     fi
 
     # install/link weekly scripts:
@@ -2208,7 +2196,7 @@ setup_mok() {
     ensure_d -s "$target_dir" || return 1
     if ! is_dir_empty "$target_dir"; then
         report "[$target_dir] not empty, assuming MOK keys already created; testing key enrollment..."
-        # TODO: mokutil here exits w/ 1 on success, so cannot use w/ pipefail:
+        # NOTE: mokutil here exits w/ 1 on success, so cannot use w/ pipefail:
         #sudo mokutil --test-key "$cert_file" | grep -q 'is already enrolled' || { err "[$cert_file] not enrolled, verify MOK!"; return 1; }
         local i="$(sudo mokutil --test-key "$cert_file")"
         grep -qF 'is already enrolled' <<< "$i" && return 0
