@@ -411,7 +411,7 @@ setup_mail() {
 # TODO: quite sure we can't continue with our recovered credentials and have
 #       to re-auth, see https://github.com/gauteh/lieer/issues/298
 _setup_lieer_account() {
-    local acc="$1" acc_root nm_conf i
+    local acc="$1" acc_root nm_conf i marker
 
     # note we store mail in our nocow subvolume as some syncing tools perform
     # crazy amount of writes, see https://github.com/gauteh/lieer/issues/309
@@ -421,7 +421,9 @@ _setup_lieer_account() {
     nm_conf="$HOME/.config/notmuch/$acc/config"
 
     is_f -nm "cannot setup account for [$acc]" "$nm_conf" || return 1
-    [[ -d "$acc_root/.notmuch" ]] && { report "[$acc_root/.notmuch/] exists, assuming mailbox set up"; return 0; }
+    # note we can't gate on .notmuch/, as the very first step creates it:
+    marker="$acc_root/.prov-setup-done"
+    [[ -f "$marker" ]] && { report "[$marker] exists, assuming mailbox set up"; return 0; }
 
     NOTMUCH_CONFIG="$nm_conf" notmuch new || { err "[notmuch new] failed w/ $?"; return 1; }  # note this will create necessary dir(s), including .notmuch
     exe "mkdir -p $acc_root/mail/{new,tmp,cur}"  # without this `gmi set -C $acc_root` complains "local repository not initialized: could not find mail dir structure"
@@ -443,7 +445,8 @@ _setup_lieer_account() {
     NOTMUCH_CONFIG="$nm_conf" gmi pull -C "$acc_root" || { err "[gmi pull -C $acc_root] failed w/ $?"; return 1; }
     #   - performs the initial pull; after that [sync] command should be preferred
     NOTMUCH_CONFIG="$nm_conf" notmuch new || { err "[notmuch new] failed w/ $?"; return 1; }  # note this will create necessary dir(s), including .notmuch
-    exe "sudo systemctl enable --no-warn 'checkmail@${acc}:gmailieer.timer'"  # note account:mbox_type is tied to checkmail service logic!
+    exe "sudo systemctl enable --no-warn 'checkmail@${acc}:gmailieer.timer'" || return 1  # note account:mbox_type is tied to checkmail service logic!
+    touch -- "$marker"
 }
 
 
