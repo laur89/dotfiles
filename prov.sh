@@ -4832,36 +4832,10 @@ install_cursor() {
 #   - see also https://github.com/klaudworks/ralph-meets-rex
 # - https://github.com/Chachamaru127/claude-code-harness
 install_setup_claude() {  # https://code.claude.com/docs/en/terminal-guide#macos-and-linux
-    #install_from_url_shell  claude 'https://claude.ai/install.sh'
-
-    # or, same but sandboxed:
     local ver tmpdir json_conf
 
-    # note the url is from https://claude.ai/install.sh head: (+/latest somewhere else in script appended):
-    ver="$(resolve_ver 'https://downloads.claude.ai/claude-code-releases/latest')" || return 1
-    is_installed "$ver" claude && return 2
-
-    tmpdir="$TMP_DIR/.install-claude-$RANDOM"
-    #"~/.local/bin": "overlay-auto-create",  <- alternative to bind-create; but ~/.local/bin _ol_upper dir is already gitkept
-    json_conf=$(cat <<EOF
-{
-  "include": ["base-simple"],
-  "mounts": {
-    "~/.local/bin":       "bind-create:$tmpdir",
-    "{xdg_data}/claude":  "bind-create:{xdg_data}/bubblebox/common/claude/data",
-    "{xdg_state}/claude": "bind-create:{xdg_data}/bubblebox/common/claude/state"
-  }
-}
-EOF
-)
-    exe "bb -DM -j '$json_conf' sh -c 'curl -fsSL https://claude.ai/install.sh | bash'" || return 1
-    # NOTE: we don't move to ~/.local/bin/ as we don't want it to be used outside of sandbox
-    exe "mv -f -- '$tmpdir/claude' '$BB_OLAY_ROOT/home/.local/bin/_ol_upper/'" || return 1
-    is_dir_empty "$tmpdir" || err "[$tmpdir] did not remain empty, but contains something unexpected!"  # sanity
-    add_to_dl_log  claude "$ver"
-
-
     # configure/add MCPs: {{{
+    # note done before the install, so config changes get applied even if claude is up-to-date
     # `claude mcp add` command is annoying as it exits non-zero if mcp already
     # defined; also if some file is missing, it'll start interactive wizard;
     # that's why we edit raw json instead.
@@ -4893,6 +4867,32 @@ EOF
     # - Puppeteer MCP -- FE work
     unset _add_mcp_server _config_for_profile
     # }}} /mcp
+
+    #install_from_url_shell  claude 'https://claude.ai/install.sh'
+
+    # or, same but sandboxed:
+    # note the url is from https://claude.ai/install.sh head: (+/latest somewhere else in script appended):
+    ver="$(resolve_ver 'https://downloads.claude.ai/claude-code-releases/latest')" || return 1
+    is_installed "$ver" claude && return 2
+
+    tmpdir="$TMP_DIR/.install-claude-$RANDOM"
+    #"~/.local/bin": "overlay-auto-create",  <- alternative to bind-create; but ~/.local/bin _ol_upper dir is already gitkept
+    json_conf=$(cat <<EOF
+{
+  "include": ["base-simple"],
+  "mounts": {
+    "~/.local/bin":       "bind-create:$tmpdir",
+    "{xdg_data}/claude":  "bind-create:{xdg_data}/bubblebox/common/claude/data",
+    "{xdg_state}/claude": "bind-create:{xdg_data}/bubblebox/common/claude/state"
+  }
+}
+EOF
+)
+    exe "bb -DM -j '$json_conf' sh -c 'curl -fsSL https://claude.ai/install.sh | bash'" || return 1
+    # NOTE: we don't move to ~/.local/bin/ as we don't want it to be used outside of sandbox
+    exe "mv -f -- '$tmpdir/claude' '$BB_OLAY_ROOT/home/.local/bin/_ol_upper/'" || return 1
+    is_dir_empty "$tmpdir" || err "[$tmpdir] did not remain empty, but contains something unexpected!"  # sanity
+    add_to_dl_log  claude "$ver"
 }
 
 
