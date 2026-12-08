@@ -1548,11 +1548,11 @@ install_deps() {
                 install_block 'firmware-iwlwifi'
             elif grep -iq 'vendor.*Realtek' <<< "$wifi_info"; then
                 report "we have realtek wifi; installing realtek drivers..."
-                rtl_driver="$(grep -Poi '\s+driver=\Krtl\w+(?=\s+\S+)' <<< "$(sudo lshw -C network)")"
-                is_single "$rtl_driver" || { err "realtek driver from lshw output was [$rtl_driver]"; return 1; }
-
                 install_block 'firmware-realtek'                     # either from repos, or...
-                #__install_rtlwifi; unset __install_rtlwifi          # ...this
+                # ...this; note the rtl\w+ driver check is only needed for it, as current cards bind to rtw88/89 drivers:
+                #rtl_driver="$(grep -Poi '\s+driver=\Krtl\w+(?=\s+\S+)' <<< "$(sudo lshw -C network)")"
+                #is_single "$rtl_driver" || { err "realtek driver from lshw output was [$rtl_driver]"; return 1; }
+                #__install_rtlwifi; unset __install_rtlwifi
             else
                 err "can't detect Intel nor Realtek wifi; whose card do we have?"
             fi
