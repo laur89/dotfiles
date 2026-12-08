@@ -170,9 +170,8 @@ validate_and_init() {
 
 # check dependencies required for this installation script. some are installed if missing.
 check_dependencies() {
-    local dir prog exec_to_pkg
-
-    declare -A exec_to_pkg=(
+    local dir prog
+    local -A exec_to_pkg=(
         [gpg]=gnupg
         [keepassxc-cli]=keepassxc-full
         [ssh-add]=openssh-client
@@ -237,8 +236,8 @@ _add_variant_dirs() {
 
 
 install_acpi_events() {
-    local file dir  acpi_target  acpi_src
-    local -a installed=()
+    local file dir acpi_target
+    local -a acpi_src installed
 
     readonly acpi_target='/etc/acpi/events'
     acpi_src=(
@@ -265,8 +264,8 @@ install_acpi_events() {
 
 
 setup_udev() {
-    local udev_src udev_target file dir
-    local -a installed=()
+    local udev_target file dir
+    local -a udev_src installed
 
     readonly udev_target='/etc/udev/rules.d'
     udev_src=(
@@ -384,7 +383,8 @@ setup_gtk() {
 # TODO: set up msmtprc for system (/etc/msmtprc ?) so sendmail works; don't forget to add aliases,
 # eg 'smart_mail_alias' if we added smartd.conf DEVICESCAN option [-m smart_mail_alias]; refer to arch wiki for more info
 setup_mail() {
-    local lieer_accounts acc
+    local acc
+    local -a lieer_accounts
 
     # note this represents the dir under $mail_root, notmuch profile, and kpcx entry
     lieer_accounts=(
@@ -450,7 +450,8 @@ _setup_lieer_account() {
 # TODO: how does it compare to monit that debian appears to mention? https://www.debian.org/releases/trixie/release-notes/upgrading.en.html#stop-monitoring-systems
 #       nope, monit is general process moniror, see https://mmonit.com/
 setup_needrestart() {
-    local target_confdir src_dirs file dir filename
+    local target_confdir file dir filename
+    local -a src_dirs
 
     readonly target_confdir='/etc/needrestart/conf.d'
     src_dirs=(
@@ -547,7 +548,8 @@ _var_expand_install() {
 # cmds:
 # - see failed services:  sudo systemctl --failed
 setup_systemd() {
-    local global_sysd_src usr_sysd_src global_sysd_target usr_sysd_target dir i
+    local global_sysd_target usr_sysd_target dir i
+    local -a global_sysd_src usr_sysd_src
     local -a installed_global installed_user  # (attempted) installations, appended to by __process()
     local -a changed_global changed_user  # units whose unit file or drop-ins changed, see __changed()
 
@@ -584,16 +586,17 @@ setup_systemd() {
     # remove existing unit links, and re-enable this unit (or its instances, if
     # processing a templated unit)
     __clean_links_and_enable() {
-        local user sudo unit dir links instances
+        local user sudo unit dir
+        local -a links instances
+
         [[ "$1" == --user ]] && { readonly user='--user'; shift; } || sudo=sudo
         unit="$1"; dir="$2"
         mapfile -d '' links < <(__unit_links "$unit" "$dir")
         #printf '%s\n' "${links[@]}"  # dry-run: show what would be removed
         if [[ "$unit" == *@.* ]]; then
             # Record unique enabled template instance names (dependency links only, not aliases)
-            local seen l base
-            declare -A seen=()
-            instances=()
+            local l base
+            local -A seen
             for l in "${links[@]}"; do
                 [[ $l == */*.@(wants|requires|upholds)/* ]] || continue  # note this needs extglob
                 base=${l##*/}
@@ -662,7 +665,9 @@ setup_systemd() {
     # stops & disables a unit we're about to prune; for drop-ins only records their unit as
     # changed. complements __clean_links_and_enable(), which only handles units still in our repo:
     __disable_stale() {  # usage: __disable_stale [--user] /path/to/unit/or/dropin
-        local user sudo=sudo unit links d
+        local user sudo=sudo unit d
+        local -a links
+
         [[ "$1" == --user ]] && { user=--user; unset sudo; shift; }
         d="${1%/*}"
         [[ "$d" == *.d ]] && { d="${d##*/}"; __changed "${d%.d}"; return 0; }
@@ -1043,7 +1048,7 @@ setup_crontab() {
 # TODO: {mv, cp, ln, install} commands have --backup option (eg. --backup=numbered)
 #
 backup_original_and_copy_file() {
-    local sudo file dest_dir filename i old_suffixes
+    local sudo file dest_dir filename i
 
     [[ "$1" == -s || "$1" == --sudo ]] && { shift; readonly sudo=sudo; }
     readonly file="$1"          # full path of the file to be copied
@@ -1057,7 +1062,7 @@ backup_original_and_copy_file() {
     # back up the destination file, if it already exists and differs from new content:
     if $sudo test -f "$dest_dir/$filename"; then
         $sudo cmp -s "$file" "$dest_dir/$filename" && return 0  # same contents, bail
-        declare -a old_suffixes
+        local -a old_suffixes
 
         # collect older .orig files' suffixes and increment latest value for the new file:
         while IFS= read -r -d $'\0' i; do
@@ -1181,13 +1186,12 @@ install_nfs_server() {
 # fstab entries are ok only if we're a desktop, and the NFS server is _always_ on
 # TODO: consider moving from fstab to systemd mount @ /run/systemd/generator/
 _install_nfs_client_stationary() {
-    local fstab mountpoint nfs_share default_mountpoint server_ip prev_server_ip
-    local mounted_shares used_mountpoints changed
+    local fstab mountpoint nfs_share default_mountpoint server_ip prev_server_ip changed
 
     readonly fstab='/etc/fstab'
     readonly default_mountpoint='/mnt/nfs'
 
-    declare -a mounted_shares used_mountpoints
+    local -a mounted_shares used_mountpoints
 
     is_f -m 'cannot add fstab entry' "$fstab" || return 1
 
@@ -1339,16 +1343,16 @@ create_mountpoint() {
 
 # TODO: consider moving from fstab to systemd mount @ /run/systemd/generator/
 install_sshfs() {
-    local fuse_conf mountpoint default_mountpoint fstab server_ip remote_user ssh_port sel_ips_to_user
-    local prev_server_ip used_mountpoints mounted_shares ssh_share identity_file
+    local fuse_conf mountpoint default_mountpoint fstab server_ip remote_user ssh_port
+    local prev_server_ip ssh_share identity_file
 
     readonly fuse_conf="/etc/fuse.conf"
     readonly default_mountpoint="/mnt/ssh"
     readonly fstab="/etc/fstab"
     readonly ssh_port=443
     readonly identity_file="$HOME/.ssh/id_rsa_only_for_server_connect"
-    declare -a mounted_shares used_mountpoints
-    declare -A sel_ips_to_user
+    local -a mounted_shares used_mountpoints
+    local -A sel_ips_to_user
 
     confirm "wish to install and configure SSHFS & mount external SSH share(s)?" || return 1
     is_f -m 'cannot add an fstab entry!' "$fstab" || return 1
@@ -1446,8 +1450,6 @@ install_sshfs() {
 #
 # aslo, should we extract python modules out?
 install_deps() {
-    local u
-
     _install_tmux_deps() {
         local plugins_dir dir
 
@@ -2012,9 +2014,8 @@ setup_chezmoi() {
 #       counterpoint, we need to make sure all the sandboxes/systd-hardened
 #       services have bind mappings also to the link _targets_
 setup_global_shell_links() {
-    local global_dir real_file_locations file target
-
-    declare -ar real_file_locations=(
+    local global_dir file target
+    local -ar real_file_locations=(
         "${SHELL_ENVS}:.bash_env_vars"
         "$HOME/.config/shell/.global-bash-init"
     )
@@ -2127,7 +2128,8 @@ setup_config_files() {
 # - https://blogs.oracle.com/linux/post/networkmanager-dispatcher-scripts
 # - https://manpages.debian.org/unstable/network-manager/NetworkManager-dispatcher.8.en.html
 install_nm_dispatchers() {
-    local dispatchers nm_wrapper_dest f
+    local nm_wrapper_dest f
+    local -a dispatchers
 
     readonly nm_wrapper_dest='/etc/NetworkManager/dispatcher.d'
     readonly dispatchers=(
@@ -2250,7 +2252,7 @@ setup_mpv() {
 
 # note this also sets global KPXC_DB
 mount_usb() {
-    local partitions
+    local -a partitions
 
     while true; do
         readarray -t partitions < <(lsblk --noheadings --filter 'TYPE=="part" && RM==1' --output PATH)
@@ -2620,7 +2622,8 @@ upgrade_firmware() {
 # - block following modules:
 #   - blacklist pcspkr  (see https://wiki.archlinux.org/title/PC_speaker#Globally)
 install_kernel_modules() {
-    local conf modules i
+    local conf i
+    local -a modules
 
     conf='/etc/modules'
 
@@ -2657,7 +2660,8 @@ install_kernel_modules() {
 # to force ver: apt-get install linux-image-amd64:version
 # check avail vers: apt-cache showpkg linux-image-amd64
 upgrade_kernel() {
-    local kernels_list arch
+    local arch
+    local -a kernels_list
 
     # install kernel meta-packages:
     # NOTE: these meta-packages only required, if using non-stable debian;
@@ -2846,9 +2850,7 @@ bc_exe() {
 
 # build container install
 bc_install() {
-    local progs
-
-    declare -ra progs=("$@")
+    local -ra progs=("$@")
     bc_exe "DEBIAN_FRONTEND=noninteractive  NEEDRESTART_MODE=l  apt-get --yes install ${progs[*]}" || return $?
     #bc_exe "${APT_ENVS:+$APT_ENVS }apt-get ${APT_OPTS:+$APT_OPTS } --yes install ${progs[*]}" || return $?
 }
@@ -2895,9 +2897,9 @@ prepare_build_container() {  # TODO container build env not used atm
 #  - https://github.com/OhMyMndy/bin-get
 #  - https://github.com/wimpysworld/deb-get
 fetch_release_from_git() {
-    local opt id OPTIND dl_url opts selector ver forge json skipadd chksum e pre newest
+    local opt id OPTIND dl_url selector ver forge json skipadd chksum e pre newest
+    local -a opts
 
-    declare -a opts
     ver=latest    # default
     forge=github  # default
     while getopts 'UDsSf:n:TZv:BLC' opt; do
@@ -3097,9 +3099,9 @@ _git_rls_asset_checksum() {
 #       the pass-through of flags to install_file() is messy tho, so unsure
 #
 _fetch_release_common() {
-    local opt extract_opts noextract skipadd chksum id ver dl_url name tmpdir file OPTIND
+    local opt noextract skipadd chksum id ver dl_url name tmpdir file OPTIND
+    local -a extract_opts
 
-    declare -a extract_opts
     while getopts 'UsDSf:n:c:' opt; do
         case "$opt" in
             U) noextract=1 ;;
@@ -3259,10 +3261,10 @@ resolve_dl_urls() {
 #
 # see also: install_from_url() - note effectively ...from_url() differs that it's not doing url parsing from the page, but it's fed the actual asset url as a param
 install_from_any() {
-    local install_file_args resolve_args skipadd opt
+    local skipadd opt
     local name loc url_ptrn dl_url ver f OPTIND tmpdir id
+    local -a install_file_args resolve_args
 
-    declare -a install_file_args resolve_args
     while getopts 'sf:n:d:O:P:UDAH:I:' opt; do
         case "$opt" in
             s) skipadd=1 ;;
@@ -3313,7 +3315,8 @@ install_from_any() {
 #                   _single_ dir in the result.
 # @returns {bool} true, if we found a _single_ dir in result
 fetch_extract_tarball_from_git() {
-    local opts opt OPTIND
+    local opt OPTIND
+    local -a opts
 
     opts=(-D)
     while getopts 'TZCS' opt; do
@@ -3406,7 +3409,7 @@ extract_tarball() {
 
     # TODO: support recursive extraction?
     if [[ -n "$file_filter" ]]; then
-        local files
+        local -a files
         while IFS= read -r -d $'\0' file; do
             file -iLb "$file" | grep -Eq "$file_filter" && files+=("$file")
         done < <(find "$dir" -name "${name_filter:-*}" -type f -print0)
@@ -3448,9 +3451,8 @@ install_bin_from_git() {
 # $1 - git user/repo
 # $2 - build/file regex to be used (for grep -P) to parse correct item from GH /releases page src.
 install_from_git() {
-    local opt f name OPTIND fetch_git_args install_file_args
-
-    declare -a install_file_args fetch_git_args
+    local opt f name OPTIND
+    local -a install_file_args fetch_git_args
 
     while getopts 'UDAN:O:P:d:n:f:v:TZCBL' opt; do
         case "$opt" in
@@ -3565,7 +3567,8 @@ install_xdg_ninja() {  # https://github.com/b3nj5m1n/xdg-ninja
 # TODO: seems to build fine, but no idea how to pass flags to cmake such as -DCMAKE_BUILD_TYPE=Release
 #       or this for wayland: -DCMAKE_BUILD_TYPE=Release -DENABLE_X11=OFF ENABLE_WAYLAND=ON
 build_ueberzugpp() {  # https://github.com/jstkdng/ueberzugpp#build-from-source
-    local repo ver deps tmpdir
+    local repo ver tmpdir
+    local -a deps
 
     repo='https://github.com/jstkdng/ueberzugpp'
     ver="$(get_git_sha "$repo")" || return 1
@@ -3646,9 +3649,9 @@ resolve_ver() {
 # $1 - name of the binary/resource
 # $2 - resource url
 install_from_url() {
-    local opt skipadd OPTIND opts name loc file ver tmpdir
+    local opt skipadd OPTIND name loc file ver tmpdir
+    local -a opts
 
-    declare -a opts
     while getopts 'sDAO:P:d:' opt; do
         case "$opt" in
             s) skipadd=1 ;;
@@ -3718,11 +3721,11 @@ install_from_url_shell() {
 
 
 install_file() {
-    local opt OPTIND ftype target extract_opts noextract owner perms file name asis
+    local opt OPTIND ftype target noextract owner perms file name asis
+    local -a extract_opts
 
     target='/usr/local/bin'  # default
 
-    declare -a extract_opts
     while getopts 'd:DUf:n:O:P:A' opt; do
         case "$opt" in
             d) target="$OPTARG" ;;
@@ -5002,7 +5005,9 @@ install_lemurs_display_manager() {  # https://github.com/coastalwhite/lemurs
 # see also:
 # - https://wiki.debian.org/Xsession#User_configuration
 install_ly_display_manager() {  # https://codeberg.org/fairyglade/ly
-    local dir deps
+    local dir
+    local -a deps
+
     dir="$(fetch_extract_tarball_from_git -CT fairyglade/ly)" || return 1
     deps=(
         libpam0g-dev
@@ -5544,7 +5549,8 @@ install_kanata() {
 # pre-built binaries avail @ https://www.ddcutil.com/install/#prebuilt-packages-maintained-by-the-ddcutil-project
 # also avail in apk
 build_ddcutil() {
-    local dir deps
+    local dir
+    local -a deps
 
     dir="$(fetch_extract_tarball_from_git -T  rockowitz/ddcutil)" || return 1
 
@@ -5578,7 +5584,8 @@ build_ddcutil() {
 
 # TODO: WIP
 build_neowall() {  # https://github.com/1ay1/neowall
-    local dir deps
+    local dir
+    local -a deps
 
     return 1  # TODO: build doesn't succeed yet, see the issue we opened
 
@@ -5612,7 +5619,7 @@ build_neowall() {  # https://github.com/1ay1/neowall
 create_deb_install_and_store2() {
     exe 'sudo gem install fpm'
 #######################
-    local opt cmd ver pkg_name exit_sig OPTIND
+    local opt cmd ver pkg_name OPTIND
 
     while getopts 'C:' opt; do
         case "$opt" in
@@ -5797,7 +5804,8 @@ install_keybase() {
 #
 # for build hints, see https://github.com/Raymo111/i3lock-color/blob/master/build.sh
 build_i3lock() {
-    local tmpdir repo ver deps
+    local tmpdir repo ver
+    local -a deps
 
     repo='https://github.com/Raymo111/i3lock-color'
     ver="$(get_git_sha "$repo")" || return 1
@@ -6106,9 +6114,9 @@ install_i3() {
 #   - PIPX_HOME
 #   - PIPX_BIN_DIR
 py_install() {
-    local opt pkgs extra_deps main_pkg OPTIND
+    local opt main_pkg OPTIND
+    local -a pkgs extra_deps
 
-    declare -a pkgs extra_deps
     while getopts 'g:e:' opt; do
         case "$opt" in
             #g) pkgs+=("git+ssh://git@github.com/${OPTARG}.git")  # over ssh; might fail in our sandboxed installs
@@ -6242,7 +6250,8 @@ install_i3_deps() {
 #
 # note testing might have new enough package these days: https://packages.debian.org/testing/polybar
 build_polybar() {
-    local dir deps
+    local dir
+    local -a deps
 
     #exe "git clone --recursive ${GIT_OPTS[*]} https://github.com/polybar/polybar.git '$dir'" || return 1
     dir="$(fetch_extract_tarball_from_git polybar/polybar 'polybar-\\d+\\.\\d+.*\\.tar\\.gz')" || return 1
@@ -6674,8 +6683,6 @@ install_YCM() {  # the quick-and-not-dirty install.py way
 # - Hurmit Nerd Font
 # - Proggy Vector (https://github.com/bluescan/proggyfonts)
 install_fonts() {
-    local dir
-
     report "installing fonts..."
 
     # TODO: many x11 fonts!
@@ -6700,7 +6707,8 @@ install_fonts() {
 
     # https://github.com/ryanoasis/nerd-fonts#option-3-install-script
     install_nerd_fonts() {
-        local tmpdir fonts repo ver i json_conf
+        local tmpdir repo ver i json_conf
+        local -a fonts
 
         # `./install.sh list`
         fonts=(
@@ -6850,15 +6858,13 @@ EOF
 # majority of packages get installed at this point;
 # shellcheck disable=SC2034  # block* arrays are read indirectly via $block_ref
 install_from_repo() {
-    local block block_ref blocks block1 block2 block3 block4 block5 extra_apt_params inst_block_params
-    local block1_nonwin block2_nonwin block3_nonwin block4_nonwin block_recommends
-
-    declare -A extra_apt_params
-    declare -A inst_block_params=(
+    local block block_ref
+    local -A extra_apt_params
+    local -A inst_block_params=(
         [block_recommends]='-f'
     )
 
-    declare -ar block1_nonwin=(
+    local -ar block1_nonwin=(
         #firmware-linux  # bunch of firmware, free & non-free
         smartmontools
         nvme-cli  # https://github.com/linux-nvme/nvme-cli
@@ -6919,7 +6925,7 @@ install_from_repo() {
 
     # TODO: xorg needs to be pulled into non-win (but still has to be installed for virt!) block:
     # TODO: replace compton w/ picom or ibhagwan/picom? compton seems unmaintained since 2017
-    declare -ar block1=(
+    local -ar block1=(
         dkms
         xorg
         #x11-apps  # already a dependecy of xorg
@@ -6993,7 +6999,7 @@ install_from_repo() {
     )
 
     # for .NET dev, consider also nuget pkg;
-    declare -ar block2_nonwin=(
+    local -ar block2_nonwin=(
         wireshark
         iptraf-ng  # ncurses-based IP LAN monitor that generates various network statistics, including bandwidth; https://github.com/iptraf-ng/iptraf-ng
         rsync
@@ -7013,7 +7019,7 @@ install_from_repo() {
     # removed from above block:
     # -    netdata
 
-    declare -ar block2=(
+    local -ar block2=(
         strace  # system call tracer, i.e. a debugging tool which prints out a trace of all the system calls made by another process/program; https://strace.io/
         net-tools  # includes the important tools for controlling the network subsystem of the Linux kernel.
                    # This includes arp, ifconfig, netstat, rarp, nameif and route
@@ -7163,7 +7169,7 @@ install_from_repo() {
 
         # socat for mopidy+ncmpcpp visualisation, communicating w/ bctld;
 
-    declare -ar block3_nonwin=(
+    local -ar block3_nonwin=(
         #spotify-client
         #mopidy
         playerctl  # cli utility and library for controlling media players that implement the MPRIS D-Bus Interface Specification.
@@ -7193,7 +7199,7 @@ install_from_repo() {
         etckeeper  # TODO: configure
     )
 
-    declare -ar block3=(
+    local -ar block3=(
         firefox/unstable  # TODO: avail as flatpak (does native messaging work tho?); also can pull binaries from mozilla. see https://wiki.debian.org/Firefox#From_Mozilla_binaries
         profile-sync-daemon  # pseudo-daemon designed to manage your browsers profile in tmpfs and periodically sync it back to disk.
                              # to detect config updates/changes, do  $ vimdiff /usr/share/psd/psd.conf $XDG_CONFIG_HOME/psd/psd.conf
@@ -7295,11 +7301,11 @@ install_from_repo() {
     #         kazam (doesn't play well w/ i3)
     #
 
-    declare -ar block4_nonwin=(
+    local -ar block4_nonwin=(
         adb  # https://developer.android.com/tools/releases/platform-tools
     )
 
-    declare -ar block4=(
+    local -ar block4=(
         colorized-logs  # Some tools like gcc, dmesg, grep --color, colordiff, ccze, etc can enhance their output with color, making reading a lot more pleasant.
                         # You can usually view that only on your terminal or with "less -R"; https://github.com/kilobyte/colorized-logs
         highlight  # syntax highlighting; https://gitlab.com/saalen/highlight
@@ -7340,16 +7346,16 @@ install_from_repo() {
 
 
     # some odd libraries
-    declare -ar block5=(
+    local -ar block5=(
         libjson-perl  # module for manipulating JSON-formatted data
     )
 
-    declare -ar block_recommends=(
+    local -ar block_recommends=(
         sbuild
     )
 
 
-    declare -a blocks
+    local -a blocks
     is_native && blocks=(block1_nonwin block2_nonwin block3_nonwin block4_nonwin)
     blocks+=(block1 block2 block3 block4 block5 block_recommends)
 
@@ -7894,12 +7900,11 @@ is_apt_pkg_avail() {
 #
 # TODO: should we exit non-0 with unavail_pkgs?
 install_block() {
-    local opt OPTIND noinstall list_to_install extra_apt_params
-    local avail_pkgs unavail_pkgs i opts
+    local opt OPTIND noinstall extra_apt_params i opts
     local -
     set -o noglob  # because list_to_install arr is passed as str
 
-    declare -a avail_pkgs unavail_pkgs
+    local -a avail_pkgs unavail_pkgs
     noinstall='--no-install-recommends'  # default
 
     while getopts 'f' opt; do
@@ -7911,7 +7916,7 @@ install_block() {
     shift "$((OPTIND-1))"
 
     # shellcheck disable=SC2206  # splitting intended; globbing is off
-    declare -ar list_to_install=($1)
+    local -ar list_to_install=($1)
     readonly extra_apt_params="$2"  # optional
     for i in "${list_to_install[@]}"; do
         if [[ "$i" == *//* ]]; then
@@ -8006,8 +8011,6 @@ choose_step() {
 
 # basically offers steps from setup() & install_progs():
 choose_single_task() {
-    local choices
-
     [[ "$LOGGING_LVL" -eq 0 ]] && LOGGING_LVL=1
     readonly MODE=0
 
@@ -8017,7 +8020,7 @@ choose_single_task() {
 
 
     # note choices need to be valid functions
-    declare -a choices=(
+    local -a choices=(
         __choose_prog_to_build
         setup
         setup_seafile
@@ -8066,9 +8069,7 @@ choose_single_task() {
 #
 # note full-install counterpart would be install_own_builds()
 __choose_prog_to_build() {
-    local choices
-
-    declare -ar choices=(
+    local -ar choices=(
         install_YCM
         install_keepassxc
         install_keepassxc_unlock
@@ -8570,7 +8571,8 @@ enable_network_manager() {
     # to ifupdown (& its own DHCP client) instead of NM, which then treats it as externally
     # managed (i.e. ignores it); hand such interfaces over to NM:
     __ifupdown_to_nm() {
-        local f='/etc/network/interfaces' src="$CZ_DOTFILES/config_files/network_interfaces" ifaces i
+        local f='/etc/network/interfaces' src="$CZ_DOTFILES/config_files/network_interfaces" i
+        local -a ifaces
 
         [[ -f "$f" ]] || return 0
         read -ra ifaces < <(awk '$1 == "iface" && $2 != "lo" {print $2}' "$f" | sort -u | xargs)
@@ -8896,14 +8898,14 @@ EOF
 
 # configure internal ntp servers, if access to public ones is blocked;
 configure_ntp_for_work() {
-    local conf servers i
+    local conf i
 
     [[ "$PROFILE" != work ]] && return
 
     readonly conf='/etc/ntp.conf'
-    declare -ar servers=('server gibntp01.prod.williamhill.plc'
-                         'server gibntp02.prod.williamhill.plc'
-                        )
+    local -ar servers=('server gibntp01.prod.williamhill.plc'
+                       'server gibntp02.prod.williamhill.plc'
+                      )
 
     is_f -m 'is ntp installed?' "$conf" || return 1
 
@@ -8947,7 +8949,8 @@ _init_seafile_cli() {
 #  - seaf-cli desync -d /path/to/local/library  -> desync with server
 # shellcheck disable=SC2329
 setup_seafile() {
-    local ccnet_conf parent_dir libs lib domain user passwd libs_conf token user_conf
+    local ccnet_conf parent_dir lib domain user passwd token user_conf
+    local -a libs libs_conf
 
     readonly ccnet_conf="$HOME/.ccnet"
     readonly parent_dir="$BASE_DATA_DIR/seafile"  # where libraries will be downloaded into
@@ -9077,7 +9080,8 @@ setup_mopidy() {
 # - it also demos the lpadmin command usage
 # fyi list of no-driver printers: https://openprinting.github.io/printers/
 install_setup_printing_cups() {
-    local conf_file conf2 group pkgs
+    local conf_file conf2 group
+    local -a pkgs
 
     readonly conf_file='/etc/cups/cupsd.conf'  # TODO: there's also cupsctl command to configure this file
     readonly conf2='/etc/cups/cups-files.conf'
@@ -9243,7 +9247,8 @@ setup_firefox() {
 # note plocate has its db in /var/lib/plocate
 # db indexing is managed by systemd, see $ systemctl status plocate-updatedb.timer
 configure_updatedb() {
-    local conf values
+    local conf
+    local -a values
 
     readonly conf='/etc/updatedb.conf'
     is_f -n "$conf" || return 1
@@ -9285,9 +9290,9 @@ add_to_group() {
 
 
 add_group() {
-    local opts group opt OPTIND
+    local group opt OPTIND
+    local -a opts
 
-    opts=()
     while getopts 's' opt; do
         case "$opt" in
             s) opts+=('--system') ;;
@@ -9304,9 +9309,9 @@ add_group() {
 
 
 add_user() {
-    local opts user opt OPTIND
+    local user opt OPTIND
+    local -a opts
 
-    opts=()
     while getopts 'sg:' opt; do
         case "$opt" in
             s) opts+=('--system') ;;
@@ -9767,7 +9772,8 @@ generate_ssh_key() {
 #           -c <code> or -i options were passed
 #  -s       silent stdout - do not print
 exe() {
-    local opt OPTIND cmd exit_sig ignore_errs retain_code silent ok_code ok_codes
+    local opt OPTIND cmd exit_sig ignore_errs retain_code silent ok_code
+    local -a ok_codes
 
     ok_codes=(0)  # default
     while getopts 'irsc:' opt; do
@@ -9823,7 +9829,7 @@ exe() {
 # TODO: instead of bash, use whiptail or dialog, but former preferred
 #       e.g.  TERM=ansi whiptail --title "Example Dialog" --infobox "This is an example of an info box" 8 78
 select_items() {
-    local opt OPTIND options is_single_selection hdr
+    local opt OPTIND is_single_selection hdr
 
     hdr='Available options:'  # default
 
@@ -9837,7 +9843,7 @@ select_items() {
     shift "$((OPTIND-1))"
 
     __SELECTED_ITEMS=()  # reset
-    declare -a options=("$@")
+    local -a options=("$@")
     [[ "$hdr" != *: ]] && hdr+=':'
     hdr="${COLORS[BLUE]}${COLORS[BOLD]}${hdr}${COLORS[OFF]}"
 
@@ -9857,9 +9863,8 @@ select_items() {
         out="$(printf '%s\n' "${options[@]}" | FZF_DEFAULT_OPTS="$opts" fzf --header "$hdr")" || return 1
         mapfile -t __SELECTED_ITEMS <<< "$out"
     else  # bash-only selection prompt
-        local i prompt msg choices num
-
-        declare -a choices
+        local i prompt msg num
+        local -a choices
 
         __menu() {
             local i
@@ -9909,16 +9914,16 @@ select_items() {
 
 
 remove_items_from_list() {
-    local orig_list elements_to_remove i j
+    local i j
     local -
     set -o noglob  # lists are passed as strings
 
     [[ "$#" -ne 2 ]] && { err "exactly 2 args required"; return 1; }
 
     # shellcheck disable=SC2206  # word splitting intended
-    declare -a orig_list=( $1 )
+    local -a orig_list=( $1 )
     # shellcheck disable=SC2206
-    declare -ar elements_to_remove=( $2 )
+    local -ar elements_to_remove=( $2 )
 
     for i in "${!orig_list[@]}"; do
         for j in "${elements_to_remove[@]}"; do
@@ -10202,7 +10207,7 @@ is_secure_boot() {
 # passed, not a literal path to the link-to-be-created. in this case dir needs to exist,
 # it doesn't get automatically created
 create_link() {
-    local opt OPTIND src srcs node target trgt sudo contents e
+    local opt OPTIND src node target trgt sudo contents e
 
     while getopts 'sc' opt; do
         case "$opt" in
@@ -10216,7 +10221,7 @@ create_link() {
     readonly src="${1%/}"
     target="$2"
 
-    declare -a srcs
+    local -a srcs
     if [[ -n "$contents" ]]; then
         [[ -d "$src" ]] || { err "source [$src] should be a dir, but is [$(file_type "$src")]"; return 1; }
         [[ -d "$target" ]] || { err "with -c opt, target [$target] needs to be a dir, but is [$(file_type "$target")]"; return 1; }
@@ -10276,9 +10281,8 @@ list_contains() {
 #
 # @returns {bool}  true if ALL the passed programs are installed.
 check_progs_installed() {
-    local msg_beginning i progs_missing
-
-    declare -a progs_missing
+    local msg_beginning i
+    local -a progs_missing
 
     # Check whether required programs are installed:
     for i; do
@@ -10392,7 +10396,7 @@ is_same_json() {
 # consider also py package 'checksumdir'
 # https://unix.stackexchange.com/a/35834/47501
 sumtree() {
-    local f usage OPTIND opt usage dir
+    local f usage OPTIND opt dir
 
     f="$(funname)"
     readonly usage="\n$f: get cumulative md5 sum of all files of either
@@ -10724,7 +10728,7 @@ prune_stale_installs() {
 #
 # note -m & -o only apply to the leaf dir; missing parents are created w/ defaults.
 ensure_d() {
-    local opt sudo msg OPTIND d e mode owner group
+    local opt sudo OPTIND d e mode owner group
 
     while getopts 'sm:o:' opt; do
         case "$opt" in
