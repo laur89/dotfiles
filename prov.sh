@@ -9452,7 +9452,12 @@ EOF
 add_to_dl_log() {
     local id="$1" ver="$2"
 
-    [[ -s "$GIT_RLS_LOG" ]] && sed --follow-symlinks -i "/^${id}:/d" "$GIT_RLS_LOG"
+    # exact id match, as ids may contain regex metachars (e.g. 'cht.sh'); note we write
+    # back through the log path, in case it's a symlink:
+    if [[ -s "$GIT_RLS_LOG" ]]; then
+        awk -F'\t' -v id="${id}:" '$1 != id' "$GIT_RLS_LOG" > "$GIT_RLS_LOG.tmp" \
+            && cat -- "$GIT_RLS_LOG.tmp" > "$GIT_RLS_LOG" && rm -- "$GIT_RLS_LOG.tmp"
+    fi
     echo -e "${id}:\t${ver}\t$(date +'%d %b %Y %R')" >> "$GIT_RLS_LOG"
 }
 
