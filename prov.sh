@@ -1655,7 +1655,7 @@ install_deps() {
 
 
     # forgit - fzf-fueled git tool:  # https://github.com/wfxr/forgit
-    clone_or_pull_repo 'wfxr/forgit' "$BASE_PROGS_DIR" || return 1
+    clone_or_pull_repo 'wfxr/forgit' "$BASE_PROGS_DIR"
 
     # dynamic colors loader: (TODO: deprecated by pywal right?)
     #clone_or_pull_repo "sos4nt/dynamic-colors" "$BASE_PROGS_DIR"  # https://github.com/sos4nt/dynamic-colors
