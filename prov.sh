@@ -10711,6 +10711,7 @@ is_d() {
 # $2...    - paths installed (or attempted) on this run
 prune_stale_installs() {
     local opt OPTIND sudo cmd name manifest p
+    local -a failed  # stale paths we couldn't remove; kept in manifest, so they're retried next time
 
     while getopts 'sc:' opt; do
         case "$opt" in
@@ -10732,7 +10733,7 @@ prune_stale_installs() {
             $sudo test -e "$p" || continue
             report "[$p] no longer has a source, removing it..."
             [[ -n "$cmd" ]] && exe "$cmd '$p'"
-            exe "${sudo:+sudo }rm -f -- '$p'" || continue
+            exe "${sudo:+sudo }rm -f -- '$p'" || { failed+=("$p"); continue; }
             # remove now-empty systemd drop-in dir:
             if [[ "${p%/*}" == *.@(service|socket|timer|path|mount|automount|swap|target|slice).d ]]; then
                 exe -c 0,1 "${sudo:+sudo }rmdir --ignore-fail-on-non-empty -- '${p%/*}' 2>/dev/null"
@@ -10741,7 +10742,7 @@ prune_stale_installs() {
     fi
 
     ensure_d "${manifest%/*}" || return 1
-    printf '%s\n' "$@" >| "$manifest"
+    printf '%s\n' "$@" "${failed[@]}" >| "$manifest"
 }
 
 

@@ -462,6 +462,18 @@ _log_setup() {
     [ "$(<"$XDG_STATE_HOME/prov/manifests/t")" = "$PWD/a" ]
 }
 
+@test "prune_stale_installs: keeps paths it failed to remove in the manifest" {
+    mkdir ro
+    touch a ro/b
+    prune_stale_installs t "$PWD/a" "$PWD/ro/b"
+    chmod 555 ro  # so removing ro/b fails
+
+    prune_stale_installs t "$PWD/a" 2>/dev/null
+    chmod 755 ro
+    [ -f ro/b ]
+    [ "$(<"$XDG_STATE_HOME/prov/manifests/t")" = "$PWD/a"$'\n'"$PWD/ro/b" ]
+}
+
 @test "prune_stale_installs: -c runs given cmd on each pruned path first" {
     touch a b
     prune_stale_installs t "$PWD/a" "$PWD/b"
