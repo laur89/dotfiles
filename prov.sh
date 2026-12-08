@@ -526,6 +526,8 @@ _var_expand_install() {
     elif ! [[ -d "$dest" ]]; then
         [[ -e "$dest" ]] && { err "dest [$dest] is not a dir, but exists and is [$(file_type "$dest")]"; return 1; }
         [[ "$install_opts" != *D* ]] && { err "dest [$dest] is not a dir and -D flag not provided"; return 1; }
+    else
+        dest+="/${in##*/}"  # otherwise it'd be installed under our tmpfile's name
     fi
     exe "_var_expand '$in' >| '$tmpfile'" || { err "expanding vars in [$in] failed"; return 1; }
     if [[ -n "$validate_cmd" ]]; then
@@ -3329,6 +3331,7 @@ extract_tarball() {
     fi
 
     is_f "$file" || return 1
+    file="$(realpath -- "$file")"  # as we pushd before extracting
     [[ ( -n "$file_filter" || -n "$name_filter" ) && -n "$dir_only" ]] && { err "[fnD] options are mutually exclusive"; return 1; }
     is_archive "$file" || { err "[$file] is not an archive, cannot decompress"; return 1; }
 
