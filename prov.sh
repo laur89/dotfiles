@@ -3312,9 +3312,9 @@ extract_tarball() {
             S) readonly standalone=1 ;;
             D) dir_only=1 ;;
             f) readonly file_filter="$OPTARG"
-               dir_only='' ;;
+               unset dir_only ;;
             n) readonly name_filter="$OPTARG"
-               dir_only='' ;;
+               unset dir_only ;;
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
