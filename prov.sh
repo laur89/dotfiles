@@ -7362,8 +7362,7 @@ install_from_repo() {
     exe 'sudo apt-get --yes update'
     for block in "${blocks[@]}"; do
         block_ref="${block}[*]"
-        install_block ${inst_block_params[$block]} "${!block_ref}" "${extra_apt_params[$block]}"
-        if (( $? == 1 )); then  # 2 (some pkgs unavailable) has already been reported, keep going
+        if ! install_block ${inst_block_params[$block]} "${!block_ref}" "${extra_apt_params[$block]}"; then
             err "install_block() [$block] failed to install, see the logs"
             confirm -d Y "continue with setup? answering no will exit script" || exit 1
         fi
@@ -7905,9 +7904,8 @@ is_apt_pkg_avail() {
 #       - opts suffix:       pkg//N - install only if is_native
 # $2  optional extra params passed to apt-get as-is
 #
-# returns 0 if all packages got installed (or were skipped by opts),
-#         2 if available packages got installed, but some weren't available,
-#         1 otherwise, i.e. apt-get failed, or none of the packages were available
+# returns 1 if apt-get failed, or none of the (non-skipped) packages were available;
+# 0 otherwise, i.e. also if only some of them were unavailable (those get reported via err)
 install_block() {
     local opt OPTIND noinstall extra_apt_params i opts
     local -
@@ -7952,8 +7950,6 @@ install_block() {
     # some also tell to pipe 'yes' into it:    yes | sudo DEBIAN_FRONTEND=noninteractive apt-get -yqq purge 'my-package'
     # be careful with -qq+ tho, as apt-get manual states: "you should never use -qq without a no-action modifier"
     exe "sudo ${APT_ENVS:+$APT_ENVS }apt-get ${APT_OPTS:+$APT_OPTS }install ${noinstall:+$noinstall }$extra_apt_params ${avail_pkgs[*]}" || return 1
-    (( ${#unavail_pkgs[@]} )) && return 2
-    return 0
 }
 
 
