@@ -8788,7 +8788,8 @@ install_ibkr_tws() {
     # we'd track version only if installing the offline version, not self-updating one:
     #ver="$(resolve_ver "$url")" || return 1  # alternatively curl-grep version directly from above-listed /version.json assets
     #is_installed "$ver" tws && return 2
-    [[ -d "$t" ]] && { report "[$t] already installed"; return 0; }
+    # note check for the launcher, not $t itself, as bind-create below creates $t even if the install fails:
+    [[ -x "$t/tws" ]] && { report "[$t] already installed"; return 0; }
 
     exe "bb -DM -s @include=base,x11 \
       -s 'mounts.$t=bind-create' \
