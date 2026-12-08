@@ -705,10 +705,15 @@ setup_systemd() {
     prune_stale_installs -c '__disable_stale --user'  systemd-user "${installed_user[@]}"
 
     # enable our dbus proxy instances:
-    for i in notify signal copyq keepassxc; do
+    for i in notify signal copyq; do
         i="dbus-proxy@${i}.service"
         is_d -m 'cannot enable its systemd unit' "$HOME/.config/systemd/user/${i}.d" || continue
         exe "systemctl --user enable --no-warn '$i'"
+    done
+    # ...and disable the ones whose rules drop-in got pruned above:
+    for i in "$HOME/.config/systemd/user/"*.wants/dbus-proxy@*.service; do
+        i="${i##*/}"
+        [[ -d "$HOME/.config/systemd/user/${i}.d" ]] || exe "systemctl --user disable --now --no-warn '$i'"
     done
 
     # reload the rules in case existing rules changed:
