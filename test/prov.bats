@@ -334,3 +334,51 @@ _stub_forge() {  # releases list, newest first
     run _git_aged_release github o/r .url "$(_rls v5 1)" id
     [ "$status" -eq 1 ]
 }
+
+
+#--- resolve_dl_urls ---
+
+_stub_page() {
+    PAGE='<a href="/dl/tool-1.2.0.tar.gz">old</a>
+<a class="x" href='"'"'/dl/tool-1.10.0.tar.gz'"'"'>new</a>
+<button data-download-url="https://cdn.example.com/dl/cli-3.0.AppImage" onclick="go()">Download</button>'
+    wget() { printf '%s' "$PAGE"; }
+    html2text() { cat; }
+}
+
+@test "resolve_dl_urls: extracts href urls, qualifying relative ones" {
+    _stub_page
+
+    run --separate-stderr resolve_dl_urls -M 'https://example.com/downloads/' 'tool-[0-9.]+tar.gz'
+    [ "$status" -eq 0 ]
+    [ "$output" = $'https://example.com/dl/tool-1.2.0.tar.gz\nhttps://example.com/dl/tool-1.10.0.tar.gz' ]
+}
+
+@test "resolve_dl_urls: -S picks the highest version, w/o it multiple matches fail" {
+    _stub_page
+
+    run --separate-stderr resolve_dl_urls -S 'https://example.com/' 'tool-[0-9.]+tar.gz'
+    [ "$output" = https://example.com/dl/tool-1.10.0.tar.gz ]
+
+    run resolve_dl_urls 'https://example.com/' 'tool-[0-9.]+tar.gz'
+    [ "$status" -eq 1 ]
+}
+
+@test "resolve_dl_urls: -H extracts the url from given attribute instead of href" {
+    _stub_page
+
+    run resolve_dl_urls 'https://example.com/' 'cli-[0-9.]+AppImage'
+    [ "$status" -eq 1 ]
+
+    run --separate-stderr resolve_dl_urls -H data-download-url 'https://example.com/' 'cli-[0-9.]+AppImage'
+    [ "$status" -eq 0 ]
+    [ "$output" = https://cdn.example.com/dl/cli-3.0.AppImage ]
+}
+
+@test "resolve_dl_urls: rejects invalid attribute names" {
+    _stub_page
+
+    run resolve_dl_urls -H 'href|x' 'https://example.com/' 'tool-[0-9.]+tar.gz'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'invalid html attribute name'* ]]
+}
