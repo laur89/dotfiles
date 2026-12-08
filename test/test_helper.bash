@@ -16,3 +16,12 @@ _common_setup() {
     # helpers like is_f() check paths via `sudo test`; tests only touch their own files:
     sudo() { "$@"; }
 }
+
+# defines a function that's nested in another prov.sh function (so only exists while that one
+# runs) by eval-ing its source; usage: _load_nested_fn name
+_load_nested_fn() {
+    local src
+    src="$(sed -n "/^    $1() {/,/^    }/p" "$BATS_TEST_DIRNAME/../prov.sh")"
+    [[ -n "$src" ]] || { echo "nested function [$1] not found in prov.sh" >&2; return 1; }
+    eval "$src"
+}

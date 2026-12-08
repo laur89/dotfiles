@@ -382,3 +382,45 @@ _stub_page() {
     [ "$status" -eq 1 ]
     [[ "$output" == *'invalid html attribute name'* ]]
 }
+
+
+#--- __report_restart_needed ---
+
+_stub_systemctl() {  # active: a.service, b.service & instances t@x/t@y of t@.service
+    _load_nested_fn __report_restart_needed
+    systemctl() {
+        echo "$*" >> systemctl.log
+        case "$*" in
+            *is-active*' -- a.service'|*is-active*' -- b.service') return 0 ;;
+            *is-active*) return 3 ;;
+            *list-units*' -- t@*.service') printf '%s\n' 't@x.service loaded active running X' 't@y.service loaded active running Y' ;;
+            *list-units*) ;;
+        esac
+    }
+}
+
+@test "__report_restart_needed: reports running units & template instances, deduped" {
+    _stub_systemctl
+
+    run __report_restart_needed b.service stopped.service a.service t@.service b.service u@.service
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'restart them for it to apply: a.service b.service t@x.service t@y.service' ]]
+}
+
+@test "__report_restart_needed: silent if none of the units is running" {
+    _stub_systemctl
+
+    run __report_restart_needed stopped.service u@.service
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    run __report_restart_needed
+    [ -z "$output" ]
+}
+
+@test "__report_restart_needed: --user queries the user manager" {
+    _stub_systemctl
+
+    run __report_restart_needed --user a.service t@.service
+    [[ "$output" == *'running user units'* ]]
+    [ "$(grep -c -- '--user' systemctl.log)" -eq 2 ]
+}

@@ -549,6 +549,7 @@ _var_expand_install() {
 setup_systemd() {
     local global_sysd_src usr_sysd_src global_sysd_target usr_sysd_target dir i
     local -a installed_global installed_user  # (attempted) installations, appended to by __process()
+    local -a changed_global changed_user  # units whose unit file or drop-ins changed, see __changed()
 
     readonly global_sysd_target='/etc/systemd/system'  # from https://wiki.debian.org/systemd#Creating_or_altering_services
     readonly usr_sysd_target="$HOME/.config/systemd/user"
@@ -632,11 +633,39 @@ setup_systemd() {
         [[ -n "$user" ]] && installed_user+=("$1") || installed_global+=("$1")
     }
 
-    # stops & disables a unit we're about to prune; no-op for drop-ins. complements
-    # __clean_links_and_enable(), which only handles units still in our repo:
+    # records a unit whose config changed, so running ones can be reported for restarting
+    # (we don't restart them ourselves, e.g. restarting keepassxc locks its dbs):
+    __changed() {
+        [[ -n "$user" ]] && changed_user+=("$1") || changed_global+=("$1")
+    }
+
+    # reports which of given units are running, ie need restarting for their changed config to
+    # apply; for template units their running instances are reported:
+    __report_restart_needed() {  # usage: __report_restart_needed [--user] unit...
+        local user unit
+        local -a active instances
+
+        [[ "$1" == --user ]] && { user=--user; shift; }
+        for unit in "$@"; do
+            if [[ "$unit" == *@.* ]]; then
+                mapfile -t instances < <(systemctl $user list-units --plain --no-legend --state=active -- "${unit/@./@*.}" | awk '{print $1}')
+                active+=("${instances[@]}")
+            else
+                systemctl $user is-active --quiet -- "$unit" && active+=("$unit")
+            fi
+        done
+
+        (( ${#active[@]} )) || return 0
+        report "running ${user:+user }units w/ changed config, restart them for it to apply: $(printf '%s\n' "${active[@]}" | sort -u | paste -sd ' ')"
+    }
+
+    # stops & disables a unit we're about to prune; for drop-ins only records their unit as
+    # changed. complements __clean_links_and_enable(), which only handles units still in our repo:
     __disable_stale() {  # usage: __disable_stale [--user] /path/to/unit/or/dropin
-        local user sudo=sudo unit links
+        local user sudo=sudo unit links d
         [[ "$1" == --user ]] && { user=--user; unset sudo; shift; }
+        d="${1%/*}"
+        [[ "$d" == *.d ]] && { d="${d##*/}"; __changed "${d%.d}"; return 0; }
         [[ "$1" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]] || return 0
         unit="${1##*/}"
 
@@ -667,6 +696,7 @@ setup_systemd() {
             if [[ -f "$node" && "$node" == *.@(service|socket|timer|path|mount|automount|swap|target|slice) ]]; then
                 __verify_unit "$node" "$unit" "$user"
                 __installed "$tdir/$unit"
+                cmp -s -- <(_var_expand "$node") "$tdir/$unit" || __changed "$unit"
                 _var_expand_install $sudo -T "$node" "$tdir/$unit" || continue
                 __clean_links_and_enable $user "$unit" "$tdir"
             elif [[ "$node" == *.d ]] && is_d -nq "$node"; then
@@ -675,6 +705,7 @@ setup_systemd() {
                     [[ "$f" == *.conf ]] && is_f -n "$f" || continue  # note we require certain suffix
                     __installed "$t/$(basename -- "$f")"
                     ensure_d $sudo "$t" || continue
+                    cmp -s -- <(_var_expand "$f") "$t/$(basename -- "$f")" || __changed "${unit%.d}"
                     _var_expand_install $sudo -T "$f" "$t/$(basename -- "$f")" || continue  # or  ${f##*/}
                 done
             fi
@@ -720,7 +751,10 @@ setup_systemd() {
     exe 'systemctl --user daemon-reload'  # --user flag manages the user services under ~/.config/systemd/user/
     exe 'sudo systemctl daemon-reload'
 
-    unset __process __clean_links_and_enable __unit_links __verify_unit __installed __disable_stale
+    __report_restart_needed "${changed_global[@]}"
+    __report_restart_needed --user "${changed_user[@]}"
+
+    unset __process __clean_links_and_enable __unit_links __verify_unit __installed __changed __disable_stale __report_restart_needed
 }
 
 
