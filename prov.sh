@@ -2189,7 +2189,10 @@ source_shell_conf() {
 
 setup_install_log_file() {
     if [[ -z "$GIT_RLS_LOG" ]]; then
-        [[ -n "$CUSTOM_LOGDIR" ]] && readonly GIT_RLS_LOG="$CUSTOM_LOGDIR/install.log" || GIT_RLS_LOG="$TMP_DIR/.install.tmp"  # log of all installed debs/binaries from git releases/latest page
+        # log of all installed debs/binaries from git releases/latest page; it's state (what's
+        # installed), so it lives next to our other state, e.g. prune_stale_installs() manifests:
+        readonly GIT_RLS_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/prov/install.log"
+        ensure_d "${GIT_RLS_LOG%/*}" || fail "couldn't create [${GIT_RLS_LOG%/*}]"
     fi
     GIT_RLS_PENDING="$TMP_DIR/.git-rls-pending"
 }
