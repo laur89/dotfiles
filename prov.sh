@@ -3469,7 +3469,7 @@ install_from_git() {
     done
     shift "$((OPTIND-1))"
 
-    f="$(fetch_release_from_git "${fetch_git_args[@]}" "$1" "$2" "$name")" || return 1
+    f="$(fetch_release_from_git "${fetch_git_args[@]}" "$1" "$2" "$name")" || return
     install_file "${install_file_args[@]}" "$f" "$name" || return 1
     dl_log_commit "$f"
 }
@@ -4134,7 +4134,7 @@ install_dbeaver() {  # https://dbeaver.io/download/
     #install_from_git  dbeaver/dbeaver '_amd64.deb'
 
     # alternatively, unrar the tarball:
-    install_from_git -D -d "$BASE_PROGS_DIR" -N dbeaver  dbeaver/dbeaver 'linux.gtk.x86_64-nojdk.tar.gz' || return 1
+    install_from_git -D -d "$BASE_PROGS_DIR" -N dbeaver  dbeaver/dbeaver 'linux.gtk.x86_64-nojdk.tar.gz' || return
     create_link "$BASE_PROGS_DIR/dbeaver/dbeaver" "$HOME/bin/dbeaver"
 }
 
@@ -4513,7 +4513,7 @@ install_eclipse_mem_analyzer() {
 
 # lightweight profiling, both for dev & production. see https://visualvm.github.io/
 install_visualvm() {  # https://github.com/oracle/visualvm
-    install_from_git -D -d "$BASE_PROGS_DIR" -N visualvm  oracle/visualvm 'visualvm_[-0-9.]+\\.zip' || return 1
+    install_from_git -D -d "$BASE_PROGS_DIR" -N visualvm  oracle/visualvm 'visualvm_[-0-9.]+\\.zip' || return
     create_link "$BASE_PROGS_DIR/visualvm/bin/visualvm" "$HOME/bin/visualvm"
 }
 
@@ -4796,7 +4796,7 @@ install_codegraph() {
 #   - $ nvim ~/.config/opencode/AGENTS.md
 #   - $ cat .mcp.json
 install_graymatter() {
-    install_bin_from_git -N graymatter angelnicolasc/graymatter '_linux_amd64.tar.gz' || return 1
+    install_bin_from_git -N graymatter angelnicolasc/graymatter '_linux_amd64.tar.gz' || return
 }
 
 
@@ -6510,7 +6510,7 @@ install_helix() {
 install_zed() {
     local dsk desktop_file_path
 
-    install_from_git -D -d "$BASE_PROGS_DIR" -N zed  zed-industries/zed 'zed-linux-x86_64.tar.gz' || return 1
+    install_from_git -D -d "$BASE_PROGS_DIR" -N zed  zed-industries/zed 'zed-linux-x86_64.tar.gz' || return
     create_link "$BASE_PROGS_DIR/zed/bin/zed" "$HOME/bin/zed"  # just so we can start it from cli
 
     # install .desktop:
@@ -8866,7 +8866,7 @@ install_zoxide() {  # https://github.com/ajeetdsouza/zoxide
 install_memy() {  # https://github.com/andrewferrier/memy#installation
     #cargo install --git https://github.com/andrewferrier/memy
     #install_from_git andrewferrier/memy 'memy_latest_amd64.deb'
-    install_bin_from_git -N memy andrewferrier/memy 'memy-linux-x86_64.tar.gz' || return 1
+    install_bin_from_git -N memy andrewferrier/memy 'memy-linux-x86_64.tar.gz' || return
 
     # shell completions (https://github.com/andrewferrier/memy#shell-completions)
     exe "memy completions bash | tee $BASH_COMPLETIONS/memy.bash > /dev/null"
@@ -8888,7 +8888,7 @@ install_localsend() {
 install_ventoy() {
     local tmpfile="$TMP_DIR/.ventoy-$RANDOM"
 
-    install_from_git -D -d "$BASE_PROGS_DIR" -N ventoy  ventoy/Ventoy '-linux.tar.gz' || return 1
+    install_from_git -D -d "$BASE_PROGS_DIR" -N ventoy  ventoy/Ventoy '-linux.tar.gz' || return
 
     # note this doesn't work - executing via link simply doesn't work; see https://github.com/ventoy/Ventoy/issues/2512
     #create_link "$BASE_PROGS_DIR/ventoy/VentoyGUI.x86_64" "$HOME/bin/ventoy"
