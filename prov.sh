@@ -9451,11 +9451,7 @@ setup_earlyoom() {
     # as the default systemd service is hardened, we need a drop-in to allow access to our notifier script:
     is_f -nm 'cannot configure earlyoom systemd service' /usr/lib/systemd/system/earlyoom.service || return 1  # installed by the package
     # note drop-in dirs are looked up in all unit paths, regardless of where the unit itself
-    # lives; /etc is the admin's, /usr/lib the package's:
-    file='/etc/systemd/system/earlyoom.service'
-    # TODO: remove; cleans up our old drop-in location:
-    exe "sudo rm -f -- /usr/lib/systemd/system/earlyoom.service.d/10-allow-access-to-scripts-and-bus.conf"
-    exe -c 0,1 "sudo rmdir --ignore-fail-on-non-empty -- /usr/lib/systemd/system/earlyoom.service.d 2>/dev/null"
+    # lives; /etc is the admin's, /usr/lib the package's.
     # (as for sudo's -C opt, see https://stackoverflow.com/a/39549585/1803648)
     sudo -C64 install -DCTm644 <(cat <<EOF
 # require the user manager, so its notification bus proxy (dbus-proxy@notify.service)
@@ -9483,7 +9479,7 @@ BindReadOnlyPaths=$BASE_DATA_DIR/scripts  $HOME/.config/shell
 # '-' prefix: if the proxy isn't running, earlyoom still starts, just w/o notifications:
 BindReadOnlyPaths=-/run/user/$EUID/dbus-proxy/notify:/run/user/$EUID
 EOF
-) "${file}.d/10-allow-access-to-scripts-and-bus.conf" || { err "installing earlyoom service drop-in config failed w/ $?"; return 1; }
+) /etc/systemd/system/earlyoom.service.d/10-allow-access-to-scripts-and-bus.conf || { err "installing earlyoom service drop-in config failed w/ $?"; return 1; }
 
     exe 'sudo systemctl daemon-reload'
     exe 'sudo systemctl try-restart earlyoom.service'
