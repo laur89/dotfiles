@@ -8561,28 +8561,19 @@ enable_network_manager() {
     # to ifupdown (& its own DHCP client) instead of NM, which then treats it as externally
     # managed (i.e. ignores it); hand such interfaces over to NM:
     __ifupdown_to_nm() {
-        local f='/etc/network/interfaces' ifaces i
+        local f='/etc/network/interfaces' src="$CZ_DOTFILES/config_files/network_interfaces" ifaces i
 
         [[ -f "$f" ]] || return 0
         read -ra ifaces < <(awk '$1 == "iface" && $2 != "lo" {print $2}' "$f" | sort -u | xargs)
         (( ${#ifaces[@]} )) || return 0
+        is_f -nm 'cannot hand interfaces over to NetworkManager' "$src" || return 1
 
         report "handing interface(s) [${ifaces[*]}] over from ifupdown to NetworkManager..."
         for i in "${ifaces[@]}"; do
             exe -c 0,1 "sudo ifdown --force '$i'"  # also stops ifupdown's dhcp client for it
         done
         exe "sudo cp -a -- '$f' '${f}.bak'" || return 1
-        exe "printf '%s\\n' \
-            '# This file describes the network interfaces available on your system' \
-            '# and how to activate them. For more information, see interfaces(5).' \
-            '# note other interfaces are managed by NetworkManager (see prov.sh)' \
-            '' \
-            'source /etc/network/interfaces.d/*' \
-            '' \
-            '# The loopback network interface' \
-            'auto lo' \
-            'iface lo inet loopback' \
-            | sudo tee '$f' > /dev/null" || return 1
+        exe "sudo install -m644 -CT '$src' '$f'" || { err "installing [$src] failed w/ $?"; return 1; }
         for i in "${ifaces[@]}"; do
             exe "sudo nmcli device set '$i' managed yes"
         done
