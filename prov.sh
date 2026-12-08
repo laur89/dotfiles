@@ -3749,11 +3749,14 @@ install_file() {
     file="$1"
     name="$2"  # OPTIONAL, unless installing whole uncompressed dir (-D opt)
 
+    # installs under $HOME should be ours, not root-owned:
+    [[ -z "$owner" && "${target%/}/" == "$HOME"/* ]] && owner="$USER:$USER"
+
     [[ -f "$file" || -d "$file" ]] || { err "node [$file] not a regular file nor a dir"; return 1; }
     is_d -m "can't install [${name:+$name///}$file]" "$target" || return 1
     if list_contains '-f' "${extract_opts[@]}" || list_contains '-n' "${extract_opts[@]}"; then
-        if list_contains '-D' "${extract_opts[@]}" || list_contains '-U' "${extract_opts[@]}"; then
-            err '[fn|DU] options are mutually exclusive'
+        if list_contains '-D' "${extract_opts[@]}" || [[ -n "$noextract" ]]; then
+            err '[fn|DUA] options are mutually exclusive'
             return 1
         fi
     fi
