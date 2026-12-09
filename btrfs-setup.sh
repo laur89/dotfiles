@@ -41,6 +41,7 @@ shift "$((OPTIND - 1))"
 # TODO: can we grep ID=1000 username from /etc/passwd or elsewhere, and make /home/<user>/.cache a separate BTRFS subvolume and I mark that directory as nodatacow?
 # e.g.: `homedir="$(awk -F: '$3 == 1000 {print $6; exit}' /etc/passwd)"`
 # TODO2: /var/lib/libvirt/images user-counterpoint (i.e. when virsh is used w/ `--connect "qemu:///session"`) is "~/.local/share/libvirt/images"
+# TODO3: QEMU's throwaway-overlay mode (-snapshot) writes to /var/tmp by default: consider creating a NOCOW subvolume there
 if [ $# -eq 0 ]; then
     # default subvolume-to-mountpoint mappings to create:
     # - note /var/log/journal is automatically set NOCOW, so no need to do it ourselves

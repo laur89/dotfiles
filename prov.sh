@@ -7238,6 +7238,8 @@ install_from_repo() {
         #direnv  # commented out as it might conflict w/ mise: https://mise.jdx.dev/direnv.html
         bash-completion  # extra bash completions; https://github.com/scop/bash-completion
         bats  # bash tests  # https://github.com/bats-core/bats-core
+        expect  # tool for automating interactive applications according to a script
+        #tk  # allows wrapping interactive applications in X11 GUIs; complements 'expect'; TODO: x11
     )
 
 
