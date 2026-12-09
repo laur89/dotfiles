@@ -7812,7 +7812,7 @@ _setup_btrfsmaintenance() {
 setup_btrfs() {
     if is_btrfs; then
         install_block 'btrfsmaintenance btrfs-progs' && _setup_btrfsmaintenance
-        _setup_snapper
+        _setup_snapper && _setup_snapper_sdboot
     else
         true # TODO: verify we don't leave in some btrfs-specifics!
     fi
@@ -7966,6 +7966,22 @@ _setup_snapper() {
     exe "sudo systemctl enable snapper-cleanup.timer"
 
     unset _enable
+}
+
+
+# installs our snapper plugin that keeps systemd-boot entries for booting into the newest
+# root snapshots (incl. how to roll back to one), see the plugin file's header.
+_setup_snapper_sdboot() {
+    local src target
+
+    src="$CZ_DOTFILES/config_files/snapper/plugins/50-sdboot-entries"
+    target="/usr/lib/snapper/plugins/$(basename -- "$src")"
+
+    is_efi && cmd_avail bootctl && sudo bootctl is-installed &>/dev/null || return 0  # not booting via systemd-boot
+    is_f -nm 'skipping snapper systemd-boot plugin installation' "$src" || return 1
+
+    exe "sudo install -m755 -CTD '$src' '$target'" || return 1
+    exe "sudo '$target' refresh"
 }
 
 
