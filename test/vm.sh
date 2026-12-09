@@ -107,14 +107,12 @@ prepare() {
     cp -- "$REPO/config_files/apt_conf/"{00-main.pref,debian.sources} "$www/config_files/apt_conf/" || fail
     rewrite_urls "$www/post-preseed-setup.sh"
 
-    # automated partitioning variant of our preseed, as the main one partitions manually:
-    cp -- "$REPO/preseed-lvm-crypt-btrfs.cfg" "$tmpl" || fail
+    # our preseed + overrides for automated partitioning, as the main one partitions manually:
+    cat -- "$REPO/preseed.cfg" "$REPO/preseed-lvm-crypt-btrfs.cfg" > "$tmpl" || fail
     rewrite_urls "$tmpl"
-    sed -i -E 's|^d-i partman-auto/disk string .*|d-i partman-auto/disk string /dev/vda|' "$tmpl" || fail
-    grep -q '^d-i partman-auto/disk string /dev/vda$' "$tmpl" || fail "setting partman-auto/disk failed"
     # also fetch the idempotency checker next to prov.sh:
-    sed -i -E "s|^(\s+)(in-target chmod 777 /home/\{USERNAME\}/prov.sh; \\\\)$|&\n\1in-target wget -q --directory-prefix=/home/{USERNAME} http://$GUEST_HOST_IP:$PORT/idempotency-check.sh; \\\\\n\1in-target chmod 755 /home/{USERNAME}/idempotency-check.sh; \\\\|" "$tmpl" || fail
-    grep -q 'idempotency-check.sh; \\$' "$tmpl" || fail "adding idempotency-check.sh to late_command failed"
+    sed -i -E "s#^(\s+)in-target chmod 755 /home/\{USERNAME\}/prov.sh \|\| rc=1; \\\\\$#&\n\1in-target wget -q -O /home/{USERNAME}/idempotency-check.sh http://$GUEST_HOST_IP:$PORT/idempotency-check.sh || rc=1; \\\\\n\1in-target chown {USERNAME}: /home/{USERNAME}/idempotency-check.sh || rc=1; \\\\\n\1in-target chmod 755 /home/{USERNAME}/idempotency-check.sh || rc=1; \\\\#" "$tmpl" || fail
+    grep -q 'chmod 755 /home/{USERNAME}/idempotency-check.sh || rc=1; \\$' "$tmpl" || fail "adding idempotency-check.sh to late_command failed"
     cat >> "$tmpl" <<EOF
 
 ### appended by ${0##*/} for unattended VM install:

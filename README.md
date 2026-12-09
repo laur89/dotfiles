@@ -120,7 +120,8 @@ In more detail, from cheapest to most thorough:
    that order; without one the API rate-limit runs out midway.
    `GIT_RLS_MIN_AGE_DAYS` env var is passed through.
 3. **full install in a VM** — `test/vm.sh` runs an unattended install of Debian
-   testing in a local QEMU/KVM VM using `preseed-lvm-crypt-btrfs.cfg`, serving it,
+   testing in a local QEMU/KVM VM using `preseed.cfg` plus the unattended-partitioning
+   (LUKS + LVM + grub) overrides from `preseed-lvm-crypt-btrfs.cfg`, serving it,
    `btrfs-setup.sh`, `post-preseed-setup.sh` & `prov.sh` from the working tree (so
    uncommitted changes are what's tested). Ran manually on the host, as `prov.sh`
    needs our secrets.
