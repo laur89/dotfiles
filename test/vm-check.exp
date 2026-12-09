@@ -50,7 +50,8 @@ set timeout 60
 expect {
     "Login incorrect" { die 103 "login failed" }
     "Quit and do nothing" { send -- "q"; exp_continue }
-    -re {[%#$] $} { send -- "exec bash --norc --noprofile\r" }
+    # zsh may emit escape sequences (e.g. bracketed-paste mode) after its prompt:
+    -re {[%#$] (\x1b\[[0-9;?]*[a-zA-Z])*$} { send -- "exec bash --norc --noprofile\r" }
     timeout { die 104 "no shell prompt after login" }
 }
 send -- "PS1='VMCH''K> '\r"
