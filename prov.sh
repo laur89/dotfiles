@@ -10526,7 +10526,7 @@ is_same_json() {
 # consider also py package 'checksumdir'
 # https://unix.stackexchange.com/a/35834/47501
 sumtree() {
-    local f usage OPTIND opt dir
+    local f usage OPTIND opt dir rc
 
     f="$(funname)"
     readonly usage="\n$f: get cumulative md5 sum of all files of either
@@ -10557,6 +10557,7 @@ sumtree() {
     else
         find . -type f -exec md5sum -- {} \+ | sort -k 2 | md5sum | cut -d' ' -f 1
     fi
+    rc=$?
 
     # to ignore file names; note we could also bake parallel in this command as above
     #find . -type f -exec md5sum {} \; | cut -d' ' -f1 | sort | md5sum
@@ -10568,6 +10569,7 @@ sumtree() {
     #hashdeep -r -l -j0 -c md5 . | md5sum  # follows symlinks by default!
 
     [[ -n "$dir" ]] && popd &>/dev/null
+    return "$rc"
 }
 
 
