@@ -10010,7 +10010,7 @@ select_items() {
 
         while __menu && read -rp "$prompt" num && [[ "$num" ]]; do
             [[ "$num" != *[![:digit:]]* ]] &&
-            (( num > 0 && num <= ${#options[@]} )) ||
+            (( num = 10#$num, num > 0 && num <= ${#options[@]} )) ||  # 10#: as input w/ leading 0 (e.g. 08) would be parsed as octal
             { msg="${COLORS[RED]}Invalid option: ${COLORS[BOLD]}${num}${COLORS[OFF]}"; continue; }
             ((num--)); msg="[${COLORS[YELLOW]}${COLORS[BOLD]}${options[num]}${COLORS[OFF]}] was ${choices[num]:+un}checked"
 
@@ -10294,8 +10294,9 @@ is_valid_ip() {
     if [[ "$ip" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
         readarray -t -d '.' ip <<< "$ip"
 
-        [[ ${ip[0]} -le 255 && ${ip[1]} -le 255 \
-            && ${ip[2]} -le 255 && ${ip[3]} -le 255 ]]
+        # 10#: parse as decimal, as octets w/ leading zeros (e.g. 08) would be parsed as octal
+        (( 10#${ip[0]} <= 255 && 10#${ip[1]} <= 255 \
+            && 10#${ip[2]} <= 255 && 10#${ip[3]} <= 255 ))
         return $?
     fi
 
