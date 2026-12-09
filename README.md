@@ -34,7 +34,7 @@ steps separately apart from the full installation mode.
 ```
     auto url=webserver.com/path/preseed.cfg
     debian-installer/allow_unauthenticated_ssl=true
-    hostname=myhostname domain=internal.yourdomain.tld
+    netcfg/get_hostname=myhostname domain=internal.yourdomain.tld
     passwd/root-password=r00tpass
     passwd/root-password-again=r00tpass
     passwd/user-fullname="Full Name"
@@ -42,12 +42,17 @@ steps separately apart from the full installation mode.
     passwd/user-password=userpass
     passwd/user-password-again=userpass
 ```
-  - as of '25 we likely only want to add `url` & `hostname` params
+  - as of '25 we likely only want to add `url` & `netcfg/get_hostname` params
+  - don't use the `hostname=` alias: kernels >= 6.0 consume it, and the installer's
+    workaround for that broke in preseed 1.127 (`env2debconf` iterates `env` instead
+    of `set`, losing its unexported `hostname` var), so the hostname defaults to `debian`
+    - TODO: open issue https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1156907;
+      once fixed, `hostname=` works again
   - **note under UEFI installation, `esc` likely doesn't do anything; in that case:**
     - highlight `Advanced options` -> `Automated install`
     - press `e`
     - down arrow 3 times, move cursor to right after `auto=true`, and add
-    "url=" / "hostname=" / other params
+    "url=" / "netcfg/get_hostname=" / other params
     - press `Ctrl-x` or `F10` to boot (as instructed on screen)
   - make sure to use the preseed template expander script, not the preseed
     template directly;

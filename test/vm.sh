@@ -196,7 +196,9 @@ install() {
     QEMU+=(-no-reboot
         -drive "media=cdrom,readonly=on,file=$WORK_DIR/$ISO_NAME"
         -kernel "$WORK_DIR/vmlinuz" -initrd "$WORK_DIR/initrd.gz"
-        -append "auto=true priority=critical url=http://$GUEST_HOST_IP:$PORT/preseed.cfg hostname=$HOSTNAME_ domain=internal"
+        # TODO: `netcfg/get_hostname=` works around `hostname=` being ignored, an open
+        # issue: https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1156907
+        -append "auto=true priority=critical url=http://$GUEST_HOST_IP:$PORT/preseed.cfg netcfg/get_hostname=$HOSTNAME_ domain=internal"
     )
     echo "starting unattended install; VM exits when done (log of served requests in [$WORK_DIR/http.log])..."
     if [[ -n "$HEADLESS" ]]; then
