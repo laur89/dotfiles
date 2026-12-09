@@ -1888,16 +1888,24 @@ setup_dirs() {
 #
 # see also:
 # - 3rd party terminal GUI: https://github.com/matmaer/chezmoi-mousse
+#
+# returns 1 if any of the installs failed, 0 otherwise (also if all were already installed)
 install_chezmoi() {
+    local e
+
     apt-mark showhold | grep -qx chezmoi && exe 'sudo apt-mark unhold chezmoi'
     install_from_git twpayne/chezmoi '_linux_amd64.deb'
+    (( $? == 1 )) && e=1
     # put package on hold so they don't get overridden by apt-upgrade:
     exe 'sudo apt-mark hold chezmoi'
     #install_bin_from_git -N chezmoi twpayne/chezmoi 'linux_amd64.tar.gz'
 
     # install 3rd party extensions; cz project lists them @ https://www.chezmoi.io/links/related-software/ {{{
     install_bin_from_git -N chezmoi_modify_manager VorpalBlade/chezmoi_modify_manager 'x86_64-unknown-linux-gnu.tar.gz'  # https://github.com/VorpalBlade/chezmoi_modify_manager
+    (( $? == 1 )) && e=1
     # }}} /3rd-party
+
+    return "${e:-0}"
 }
 
 
@@ -2011,7 +2019,7 @@ setup_gpg() {
 setup_chezmoi() {
     local force
 
-    install_chezmoi || return $?
+    install_chezmoi || return 1
     report "initializing our chezmoi store; note some data will be queried..."
 
     is_noninteractive && force=1
@@ -2022,7 +2030,7 @@ setup_chezmoi() {
     # NOTE: this first [init --apply] will ask for an encryption key passphrase
     #       if we're using encryption:
     # TODO: init takes currently ages, some 3+ minutes. find out why
-    exe "chezmoi init --apply ${force:+--force }ssh://git@codeberg.org/laur/dots.git"  # pull & install dotfiles
+    exe "chezmoi init --apply ${force:+--force }ssh://git@codeberg.org/laur/dots.git" || return 1  # pull & install dotfiles
 
     # note modify_mngr doctor can only be ran _after_ init, as otherwise it'll complain about missing ~/.local/share/chezmoi/:
     exe 'chezmoi_modify_manager --doctor'  # verify all's well from manager's perspective
