@@ -1,0 +1,4 @@
+# findings of test/scan-advisories.sh that were reviewed & deemed fine.
+# one finding key per line (as printed in backticks in the scan summary),
+# followed by a comment explaining why it's fine, e.g.:
+#   issue:https://github.com/foo/bar/issues/123   # AV false positive on the windows build

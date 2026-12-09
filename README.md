@@ -102,6 +102,7 @@ non-standard sources, such as github releases/, and being directly built from so
 |---|---|---|
 | shellcheck | static analysis of the provisioning scripts | CI, on every push; or locally |
 | `test/check-sources.sh` | upstream sources (apt repos & packages, git release assets) still resolve | CI, weekly & on `prov.sh` changes; or locally |
+| `test/scan-advisories.sh` | signs that installed sources got compromised or are exploited | CI, weekly after the source check; or locally |
 | `test/vm.sh` + `test/idempotency-check.sh` | full preseeded install, `prov.sh` run & its idempotency | manually only, on the host (needs KVM & our secrets) |
 
 In more detail, from cheapest to most thorough:
@@ -123,8 +124,29 @@ In more detail, from cheapest to most thorough:
 
    GitHub API token is taken from `$GITHUB_TOKEN`, netrc, or `gh auth token`, in
    that order; without one the API rate-limit runs out midway.
-   `GIT_RLS_MIN_AGE_DAYS` env var is passed through.
-3. **full install in a VM** — `test/vm.sh` runs an unattended install of Debian
+   `GIT_RLS_MIN_AGE_DAYS` env var is passed through. With `INVENTORY_DIR=dir`
+   set, the resolved sources are also written into `dir` for the advisory scan.
+3. **advisory scan** — `test/scan-advisories.sh` reads that inventory and fails on:
+   - debian source packages w/ a CVE that's open in testing & listed in CISA's
+     Known Exploited Vulnerabilities catalog;
+   - git release assets that were re-uploaded, uploaded by an account that uploaded
+     none of the previous releases' assets, or don't match their checksum, or that
+     bundle dependencies w/ known-exploited or malicious vulns (grype);
+   - repos referenced from `prov.sh` (& `test/scan-extra-repos.txt`) that got
+     transferred, published a high/critical advisory in the last 30 days, or have
+     open issues from the last 90 days titled w/ compromised/malware/backdoor etc.
+
+   Archived repos, critical (but not known-exploited) dependency vulns etc. are only
+   listed as notes. Findings show up in the run's job summary; once reviewed, add
+   their key to `test/scan-ignore.txt` to acknowledge them. To run locally (needs
+   `grype`; `unsquashfs` for AppImages):
+
+   ```sh
+   INVENTORY_DIR=/tmp/inv test/check-sources.sh
+   test/scan-advisories.sh /tmp/inv            # all checks
+   test/scan-advisories.sh /tmp/inv repos      # only repos; or 'debian', 'assets'
+   ```
+4. **full install in a VM** — `test/vm.sh` runs an unattended install of Debian
    testing in a local QEMU/KVM VM using `preseed.cfg` plus the unattended-partitioning
    (LUKS + LVM) overrides from `preseed-lvm-crypt-btrfs.cfg`, serving it,
    `btrfs-setup.sh`, `post-preseed-setup.sh` & `prov.sh` from the working tree (so

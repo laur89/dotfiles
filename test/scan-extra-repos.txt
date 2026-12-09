@@ -1,0 +1,13 @@
+# repos for test/scan-advisories.sh to watch in addition to the ones it finds
+# referenced on prov.sh's active lines: upstreams of things installed via vendor
+# apt repos, scraped download pages or install scripts.
+# format: github.com/owner/repo or codeberg.org/owner/repo; '#' starts a comment.
+
+github.com/veracrypt/VeraCrypt             # install_veracrypt(), scraped from veracrypt.fr
+github.com/signalapp/Signal-Desktop        # signal apt repo
+github.com/wezterm/wezterm                 # wezterm apt repo
+github.com/nushell/nushell                 # nushell apt repo
+github.com/opentofu/opentofu               # opentofu apt repo
+github.com/open-eid/DigiDoc4-Client        # estonian-eid apt repo
+github.com/anthropics/claude-code          # claude.ai/install.sh
+github.com/colbymchenry/codegraph          # npm i -g @colbymchenry/codegraph

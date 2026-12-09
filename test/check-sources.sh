@@ -8,6 +8,12 @@
 #     prov.sh would pick (honouring GIT_RLS_MIN_AGE_DAYS); also lists assets
 #     that can't be checksum-verified.
 #
+# if $INVENTORY_DIR is set, the resolved sources are also written there for
+# test/scan-advisories.sh:
+#   - codename      - debian testing's codename;
+#   - apt-src.txt   - source package names of installable apt packages;
+#   - git-assets.tsv - [url, checksum, prov.sh:line] of resolved release assets.
+#
 # It modifies apt config, so the checks only run inside a disposable
 # debian:testing container: without args a container is started via
 # podman/docker; CI runs this w/ --in-container from within a container job.
@@ -46,7 +52,12 @@ run_in_container() {
     "$engine" pull -q "$IMAGE" >/dev/null || echo "WARN: pulling [$IMAGE] failed, going w/ cached one" >&2
     # note env vars are passed by name, keeping the token out of argv;
     # explicit --user, as e.g. podman might be configured w/ userns=keep-id:
-    exec "$engine" run --rm --user 0:0 -e GITHUB_TOKEN -e GIT_RLS_MIN_AGE_DAYS \
+    local -a inv_opts
+    if [[ -n "$INVENTORY_DIR" ]]; then
+        mkdir -p -- "$INVENTORY_DIR" || exit 1
+        inv_opts=(-v "$(realpath -- "$INVENTORY_DIR"):/inventory" -e INVENTORY_DIR=/inventory)
+    fi
+    exec "$engine" run --rm --user 0:0 -e GITHUB_TOKEN -e GIT_RLS_MIN_AGE_DAYS "${inv_opts[@]}" \
         -v "$REPO:/repo:ro" "$IMAGE" /repo/test/check-sources.sh --in-container "$@"
 }
 
@@ -193,7 +204,7 @@ _collect_literal_blocks() {
 
 check_apt_pkgs() {
     local pkg avail
-    local -a pkgs plain unavail
+    local -a pkgs plain unavail installable
 
     section 'apt packages'
     _collect_repo_blocks > "$WORK_DIR/pkgs"
@@ -207,14 +218,28 @@ check_apt_pkgs() {
     avail="$(apt-cache -qq policy "${plain[@]}" 2>/dev/null \
         | awk '/^[^ ]/ {p = $1; sub(/:$/, "", p)}  /^  Candidate:/ && $2 != "(none)" {print p}')"
     for pkg in "${pkgs[@]}"; do
-        if [[ "$pkg" == */* ]]; then
-            is_apt_pkg_avail "$pkg" || unavail+=("$pkg")
+        if { [[ "$pkg" == */* ]] && is_apt_pkg_avail "$pkg"; } \
+                || { [[ "$pkg" != */* ]] && grep -qxF -- "$pkg" <<< "$avail"; }; then
+            installable+=("${pkg%%/*}")
         else
-            grep -qxF -- "$pkg" <<< "$avail" || unavail+=("$pkg")
+            unavail+=("$pkg")
         fi
     done
     [[ "${#unavail[@]}" -eq 0 ]] || fail_check "apt packages w/o installation candidate: ${unavail[*]}"
+    [[ -n "$INVENTORY_DIR" ]] && _write_src_pkgs "${installable[@]}"
     section_end
+}
+
+
+# write source package names of given (installable) binary packages into the
+# inventory; note apt-cache show fails outright if any of them is unknown.
+_write_src_pkgs() {
+    [[ "$#" -eq 0 ]] && return 0
+    apt-cache show --no-all-versions -- "$@" \
+        | awk '/^Package:/ {p = $2}  /^Source:/ {s = $2}
+               /^$/ {if (p) print (s ? s : p); p = s = ""}  END {if (p) print (s ? s : p)}' \
+        | sort -u > "$INVENTORY_DIR/apt-src.txt" \
+        || fail_check "writing source packages into the inventory failed"
 }
 
 
@@ -266,6 +291,7 @@ check_git_releases() {
         IFS=$'\t' read -r url chksum <<< "$res"
         echo "ok   prov.sh:$lineno  ${url##*/}  [${chksum%%:*}]"
         [[ "$chksum" == none ]] && NO_CHKSUM+=("$url")
+        [[ -n "$INVENTORY_DIR" ]] && printf '%s\t%s\t%s\n' "$url" "$chksum" "prov.sh:$lineno" >> "$INVENTORY_DIR/git-assets.tsv"
     done < "$REPO/prov.sh"
     section_end
 }
@@ -305,6 +331,11 @@ main() {
     checks=" ${*:-apt git} "
 
     prepare_container
+    if [[ -n "$INVENTORY_DIR" ]]; then
+        mkdir -p -- "$INVENTORY_DIR" && INVENTORY_DIR="$(realpath -- "$INVENTORY_DIR")" || exit 1
+        : > "$INVENTORY_DIR/git-assets.tsv"
+        (. /etc/os-release && echo "$VERSION_CODENAME") > "$INVENTORY_DIR/codename"
+    fi
     # shellcheck source=../prov.sh
     source "$REPO/prov.sh" || exit 1  # functions only, see its entry point
 
