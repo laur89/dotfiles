@@ -30,7 +30,7 @@
 #   -c cpus      VM cpus; default 4
 #   -p port      port of the local http server serving the preseed; default 8765
 #
-# e.g. fully automated: vm.sh -n install && vm.sh check
+# e.g. fully automated: `vm.sh -n install && vm.sh check`
 #
 # in the VM, log in w/ the printed credentials & run
 #   ./prov.sh -F personal
