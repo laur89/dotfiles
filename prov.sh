@@ -4172,23 +4172,18 @@ install_grpc_cli() {  # https://github.com/grpc/grpc/blob/master/doc/command_lin
     is_installed "$ver" grpc-cli && return 2
 
     tmpdir="$(mkt 'grpc-cli-tempdir')" || return 1
-    exe "pushd -- '$tmpdir'" || return 1
-    exe "git clone $repo" || return 1
-    exe 'pushd -- grpc' || return 1
-    exe 'git submodule update --init' || return 1
-    exe 'mkdir -p cmake/build' || return 1
-    exe 'pushd -- cmake/build' || return 1
-    exe 'cmake -DgRPC_BUILD_TESTS=ON -DCMAKE_CXX_STANDARD=17 ../..' || return 1
-    exe 'make -j8 grpc_cli' || return 1
+    # note no pushd, so a failed step doesn't leave us in a different dir:
+    exe "git clone '$repo' '$tmpdir/grpc'" || return 1
+    exe "git -C '$tmpdir/grpc' submodule update --init" || return 1
+    exe "cmake -S '$tmpdir/grpc' -B '$tmpdir/grpc/cmake/build' -DgRPC_BUILD_TESTS=ON -DCMAKE_CXX_STANDARD=17" || return 1
+    exe "make -C '$tmpdir/grpc/cmake/build' -j8 grpc_cli" || return 1
 
     #install_block 'libgflags-dev' || return 1
-    f="$(find . -mindepth 1 -type f -name 'grpc_cli')"
+    f="$(find "$tmpdir/grpc/cmake/build" -mindepth 1 -type f -name 'grpc_cli')"
     is_f "$f" || return 1
     exe "mv -- '$f' '$HOME/bin/'" || return 1
 
     add_to_dl_log "grpc-cli" "$ver"
-
-    exe "popd; popd; popd" || return 1
     exe "rm -rf -- '$tmpdir'"
 }
 
