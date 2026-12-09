@@ -7669,7 +7669,7 @@ install_from_flatpak() {
 #
 # returns 2 if additions' version is already installed
 install_vbox_guest() {
-    local tmp_mount bin label
+    local tmp_mount bin label e
 
     tmp_mount="$TMP_DIR/cdrom-mount-tmp-$RANDOM"
     bin="$tmp_mount/VBoxLinuxAdditions.run"
@@ -7690,10 +7690,12 @@ install_vbox_guest() {
     fi
 
     # append '--nox11' if installing in non-gui system:
-    exe -c 2 "sudo sh $bin" || err "looks like [sh $bin] failed w/ $?"
+    exe -c 0,2 "sudo sh $bin" || { err "looks like [sh $bin] failed w/ $?"; e=1; }  # TODO: what does exit code 2 denote?
     exe "sudo umount $tmp_mount" || err "unmounting cdrom from [$tmp_mount] failed w/ $?"
 
+    [[ -n "$e" ]] && return 1
     is_single "$label" && add_to_dl_log "vbox-guest-additions" "$label"
+    return 0
 }
 
 
