@@ -10619,7 +10619,7 @@ retry() {
     #until "${cmd[@]}"; do
 
     # TODO: run via exe()
-    until $cmd; do
+    until eval "$cmd"; do
         if (( attempt_num > max_attempts )); then
             err "Attempt $attempt_num failed and there are no more attempts left!"
             return 1
