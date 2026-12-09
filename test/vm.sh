@@ -38,6 +38,9 @@ readonly EXPANDER='/data/scripts/preseed-expand-vars.sh'  # from our chezmoi rep
 readonly OVMF_CODE='/usr/share/OVMF/OVMF_CODE_4M.fd'
 readonly OVMF_VARS='/usr/share/OVMF/OVMF_VARS_4M.fd'
 readonly GUEST_HOST_IP='10.0.2.2'  # host as seen from qemu user-mode networking
+# throwaway test VM w/o inbound network access, so easy-to-type credentials are fine:
+readonly PASSWD='test'  # root & user
+readonly LUKS_PASSWD='test'
 # urls our preseed & scripts pull this repo's files from:
 readonly REPO_URLS=(
     'https://raw.githubusercontent.com/laur89/dotfiles/refs/heads/master/'
@@ -64,19 +67,6 @@ check_deps() {
         command -v "$i" >/dev/null || fail "[$i] not found"
     done
     [[ -f "$OVMF_CODE" && -f "$OVMF_VARS" ]] || fail "OVMF firmware not found; install the [ovmf] package"
-}
-
-
-# credentials are generated once per work dir, and kept there
-load_creds() {
-    if [[ ! -s "$WORK_DIR/creds" ]]; then
-        printf 'PASSWD=%s\nLUKS_PASSWD=%s\n' \
-            "$(tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 16)" \
-            "$(tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 16)" > "$WORK_DIR/creds" || fail "writing creds failed"
-        chmod 600 "$WORK_DIR/creds"
-    fi
-    # shellcheck source=/dev/null
-    source "$WORK_DIR/creds"
 }
 
 
@@ -245,7 +235,6 @@ main() {
     check_deps
     mkdir -p -- "$WORK_DIR" || fail
     chattr +C -- "$WORK_DIR" 2>/dev/null  # no cow for vm images on btrfs
-    load_creds
 
     case "$1" in
         prepare) prepare ;;
