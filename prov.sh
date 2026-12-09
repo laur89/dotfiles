@@ -2779,7 +2779,7 @@ install_devstuff() {
     install_agentic_lsp
     install_codegraph
     install_graymatter
-    install_fff
+    install_ast_grep
     install_dcg
     install_setup_claude
 
@@ -4923,7 +4923,7 @@ install_setup_claude() {  # https://code.claude.com/docs/en/terminal-guide#macos
     _config_for_profile() {
         local conf
         for conf; do
-            _add_mcp_server fff        "$conf" '{"type":"stdio","command":"fff-mcp","args":[]}'
+            #_add_mcp_server fff        "$conf" '{"type":"stdio","command":"fff-mcp","args":[]}'
             _add_mcp_server serena     "$conf" '{"type":"stdio","command":"mise","args":["exec","--","serena","start-mcp-server","--context=claude-code","--project-from-cwd"]}'  # see https://oraios.github.io/serena/02-usage/030_clients.html#claude-code
             _add_mcp_server codegraph  "$conf" '{"type":"stdio","command":"codegraph","args":["serve","--mcp","--no-telemetry"],"alwaysLoad":true}'  # https://colbymchenry.github.io/codegraph/reference/integrations/#manual-setup
             _add_mcp_server graymatter "$conf" '{"type":"stdio","command":"graymatter","args":["mcp","serve","--no-create"]}'  # from https://github.com/angelnicolasc/graymatter#global-install-all-projects
@@ -5186,6 +5186,8 @@ install_worktrunk() {  # https://github.com/max-sixty/worktrunk
 # NOTE: mcp is likely configured globally at ~/.claude.json (we don't want to move this under ~/.config to apply to all claude accounts)
 #   - this also means if you change the default install dir, you gotta update .claud.json!
 # NOTE2: there's also a note/instruction in CLAUDE.md to use fff for search, per fff docs
+# NOTE3: no longer installed nor registered as MCP by default (see install_devstuff()); it was rarely
+#        used (44 calls vs 6k+ Bash ones over all sessions, all greps), as rg/serena/codegraph cover it
 # - see also/alternatives:
 #   - https://github.com/ast-grep/ast-grep-mcp
 #     - not LSP, but... close and lighter
@@ -5311,6 +5313,13 @@ install_btdu() {  # https://github.com/CyberShadow/btdu
 
 install_difftastic() {  # https://github.com/Wilfred/difftastic
     install_bin_from_git -N difft  Wilfred/difftastic 'x86_64-unknown-linux-gnu.tar.gz'
+}
+
+
+# structural (syntax-tree based) code search, lint & rewrite
+install_ast_grep() {  # https://github.com/ast-grep/ast-grep
+    # -n ast-grep: the archive also ships the 'sg' alias, which would shadow shadow-utils' sg(1)
+    install_bin_from_git -N ast-grep -n ast-grep  ast-grep/ast-grep 'app-x86_64-unknown-linux-gnu.zip'
 }
 
 
@@ -7376,6 +7385,7 @@ install_from_repo() {
         translate-shell  # cli translator powered by Google Translate (and others); https://github.com/soimort/translate-shell # TODO: also avail via docker
                          # last commit '24
         shfmt  # A shell parser, formatter, and interpreter with bash and zsh support; https://github.com/mvdan/sh
+        ruff  # fast python linter & formatter; https://github.com/astral-sh/ruff
     )
     # old/deprecated block3:
     #         spacefm-gtk3
@@ -8202,7 +8212,6 @@ __choose_prog_to_build() {
         install_lazygit
         install_gh_extensions
         install_worktrunk
-        install_fff
         install_dcg
         install_lazydocker
         install_dive
@@ -8227,6 +8236,7 @@ __choose_prog_to_build() {
         install_bandwhich
         install_btdu
         install_difftastic
+        install_ast_grep
         install_uv
         install_rmpc
         install_peco
