@@ -1109,7 +1109,7 @@ clone_repo_subdir() {
 
     readonly repo="$1"  # 'user/repo' format
     readonly path="${2#/}"  # note remove leading slash
-    install_dir="$3"  # if has trailing / then $(basename $path) won't be appended, eg pass './' to clone $path contents to $PWD
+    install_dir="$3"  # if has trailing / then $(basename $path) won't be appended, i.e. install_dir itself gets replaced by $path; so don't pass e.g. './'
     readonly hub=${4:-github.com}  # OPTIONAL; defaults to github.com;
 
     [[ -z "$install_dir" ]] && { err "need to provide target directory."; return 1; }
