@@ -9911,7 +9911,10 @@ exe() {
     done
     shift "$((OPTIND-1))"
 
-    readonly cmd="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$1")"  # trim leading-trailing whitespace
+    # trim leading-trailing whitespace of the whole cmd, not of each line, so indentation
+    # within multi-line cmds (e.g. heredocs) is retained:
+    cmd="${1##+([[:space:]])}"
+    readonly cmd="${cmd%%+([[:space:]])}"
 
     [[ -z "$silent" ]] && >&2 echo -e "${COLORS[GREEN]}-->${COLORS[OFF]} exe [${COLORS[YELLOW]}${cmd}${COLORS[OFF]}]"
     # TODO: collect and log command execution stderr?
