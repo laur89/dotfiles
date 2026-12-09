@@ -2200,16 +2200,17 @@ source_shell_conf() {
 
     # now we can define vars that potentially depend on imported shell env vars:
     # --------------------------------------------------------------------------
+    # note these aren't readonly, as we may be called twice, e.g. choose_single_task() -> setup()
 
     # could also use /usr/share/bash-completion/completions
     # NOTE: this location is used/picked up by the `bash-completion` package, per https://github.com/scop/bash-completion#faq
     #
     # native bash completions dir could be found via `pkg-config --variable=completionsdir bash-completion`
-    readonly BASH_COMPLETIONS="$XDG_DATA_HOME/bash-completion/completions"  # note this path is likely referenced also in/from our bubblebox config
+    BASH_COMPLETIONS="$XDG_DATA_HOME/bash-completion/completions"  # note this path is likely referenced also in/from our bubblebox config
 
-    readonly BB_OLAY_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/overlays"  # configured/set in ~/.config/bubblebox/config.yaml
+    BB_OLAY_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/overlays"  # configured/set in ~/.config/bubblebox/config.yaml
     # shellcheck disable=SC2034  # not referenced atm, kept to document the location
-    readonly BB_DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/app-bind"  # configured/set in ~/.config/bubblebox/config.yaml
+    BB_DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bubblebox/common/app-bind"  # configured/set in ~/.config/bubblebox/config.yaml
 }
 
 
