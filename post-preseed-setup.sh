@@ -11,10 +11,19 @@
 # sources have not yet been set up by that moment.
 #
 # note this is effectively same as setup_apt() in our bootstrap script
+# install file from url to dest; a failed or empty download leaves dest untouched
+fetch_install() {
+    local url dest tmp
+    url="$1"; dest="$2"
+    tmp="$(mktemp)" || return 1
+    wget -qO "$tmp" "$url" && [[ -s "$tmp" ]] && install -Tm644 "$tmp" "$dest"
+    rm -f -- "$tmp"
+}
+
 setup_apt() {
-    install -Tm644 <(wget -qO- 'https://github.com/laur89/dotfiles/raw/master/config_files/apt_conf/00-main.pref') \
+    fetch_install 'https://github.com/laur89/dotfiles/raw/master/config_files/apt_conf/00-main.pref' \
         /etc/apt/preferences.d/00-main.pref
-    install -Tm644 <(wget -qO- 'https://github.com/laur89/dotfiles/raw/master/config_files/apt_conf/debian.sources') \
+    fetch_install 'https://github.com/laur89/dotfiles/raw/master/config_files/apt_conf/debian.sources' \
         /etc/apt/sources.list.d/debian.sources
 
     # update index so new sources are made avail:
