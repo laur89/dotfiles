@@ -15,7 +15,8 @@
 #   reset    revert the VM to the 'installed' snapshot
 #
 # opts:
-#   -d dir       work dir; default ~/.cache/prov-vm
+#   -d dir       work dir; default /data/nocow/prov-vm if /data/nocow exists (our btrfs-setup.sh
+#                nocow subvol, kept out of snapper snapshots), else ~/.cache/prov-vm
 #   -H hostname  VM hostname; prov.sh derives platform-specific config from it; default provtest
 #   -u vid:pid   pass given host usb device (e.g. our LUKS usb) through to the VM on 'run';
 #                note it needs rw access to the /dev/bus/usb device node
@@ -47,7 +48,8 @@ readonly REPO_URLS=(
     'https://github.com/laur89/dotfiles/raw/master/'
 )
 
-WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/prov-vm"
+WORK_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/prov-vm"  # default
+[[ -d /data/nocow && -w /data/nocow ]] && WORK_DIR=/data/nocow/prov-vm
 HOSTNAME_="provtest"
 USB=''
 MEM=8G
@@ -216,7 +218,7 @@ reset() {
 
 
 main() {
-    local opt
+    local opt attrs
 
     while getopts 'd:H:u:m:c:p:' opt; do
         case "$opt" in
@@ -234,7 +236,13 @@ main() {
 
     check_deps
     mkdir -p -- "$WORK_DIR" || fail
-    chattr +C -- "$WORK_DIR" 2>/dev/null  # no cow for vm images on btrfs
+    # no cow for vm images on btrfs; note only files created afterwards inherit the flag:
+    if [[ "$(stat -f -c %T -- "$WORK_DIR")" == btrfs ]]; then
+        chattr +C -- "$WORK_DIR"
+        attrs="$(lsattr -d -- "$WORK_DIR")"
+        [[ "${attrs%% *}" == *C* ]] \
+            || echo "WARN: couldn't set nocow (+C) on [$WORK_DIR]; vm images there will be copy-on-write" >&2
+    fi
 
     case "$1" in
         prepare) prepare ;;
