@@ -11,10 +11,16 @@
 #   prepare  render the preseed & assemble the files to be served, w/o booting anything
 #   install  (re)create the disk image & run the unattended install; snapshots the
 #            result as 'installed'
-#   run      boot the installed VM
+#   run      boot the installed VM; its serial console, which is the VM's primary console
+#            (i.e. where the LUKS passphrase is asked), is attached to this terminal
+#   check    boot the installed VM headless on a throwaway overlay (disk stays unchanged),
+#            unlock it & log in over the serial console via expect, and run
+#            test/vm-checks.sh in it; exits non-zero if any check fails
 #   reset    revert the VM to the 'installed' snapshot
 #
 # opts:
+#   -n           headless: no qemu window, for install & run; note a headless install
+#                gives up after an hour, saving a screenshot of the VM to the work dir
 #   -d dir       work dir; default /data/nocow/prov-vm if /data/nocow exists (our btrfs-setup.sh
 #                nocow subvol, kept out of snapper snapshots), else ~/.cache/prov-vm
 #   -H hostname  VM hostname; prov.sh derives platform-specific config from it; default provtest
@@ -23,6 +29,8 @@
 #   -m mem       VM memory; default 8G
 #   -c cpus      VM cpus; default 4
 #   -p port      port of the local http server serving the preseed; default 8765
+#
+# e.g. fully automated: vm.sh -n install && vm.sh check
 #
 # in the VM, log in w/ the printed credentials & run
 #   ./prov.sh -F personal
@@ -55,6 +63,8 @@ USB=''
 MEM=8G
 CPUS=4
 PORT=8765
+HEADLESS=''
+readonly INSTALL_TIMEOUT=3600  # secs; headless only
 
 
 fail() {
@@ -95,7 +105,7 @@ prepare() {
     rm -rf -- "$www"
     mkdir -p -- "$www/config_files/apt_conf" || fail
     cp -- "$REPO/prov.sh" "$REPO/btrfs-setup.sh" "$REPO/post-preseed-setup.sh" \
-        "$SELF_DIR/idempotency-check.sh" "$www/" || fail "copying served files failed"
+        "$SELF_DIR/idempotency-check.sh" "$SELF_DIR/vm-checks.sh" "$www/" || fail "copying served files failed"
     cp -- "$REPO/config_files/apt_conf/"{00-main.pref,debian.sources} "$www/config_files/apt_conf/" || fail
     rewrite_urls "$www/post-preseed-setup.sh"
 
@@ -112,6 +122,9 @@ d-i partman-crypto/passphrase password $LUKS_PASSWD
 d-i partman-crypto/passphrase-again password $LUKS_PASSWD
 d-i partman-crypto/weak_passphrase boolean true
 d-i partman-auto-crypto/erase_disks boolean false
+# serial console as the primary (last) console, so the LUKS prompt & a login are
+# reachable over it, e.g. by our 'check' command; the vga console keeps working:
+d-i debian-installer/add-kernel-opts string console=tty0 console=ttyS0,115200
 EOF
 
     "$EXPANDER" -t "file://$tmpl" -n 'Prov Test' -u "$USER" -p "$PASSWD" -o "$www/preseed.cfg" \
@@ -165,6 +178,7 @@ qemu_common() {
         -nic user,model=virtio-net-pci
         -device virtio-vga -device qemu-xhci -device usb-tablet
     )
+    [[ -n "$HEADLESS" ]] && QEMU+=(-display none)
 }
 
 
@@ -179,12 +193,17 @@ install() {
 
     start_http_server
     qemu_common
+    QEMU+=(-no-reboot
+        -drive "media=cdrom,readonly=on,file=$WORK_DIR/$ISO_NAME"
+        -kernel "$WORK_DIR/vmlinuz" -initrd "$WORK_DIR/initrd.gz"
+        -append "auto=true priority=critical url=http://$GUEST_HOST_IP:$PORT/preseed.cfg hostname=$HOSTNAME_ domain=internal"
+    )
     echo "starting unattended install; VM exits when done (log of served requests in [$WORK_DIR/http.log])..."
-    "${QEMU[@]}" -no-reboot \
-        -drive "media=cdrom,readonly=on,file=$WORK_DIR/$ISO_NAME" \
-        -kernel "$WORK_DIR/vmlinuz" -initrd "$WORK_DIR/initrd.gz" \
-        -append "auto=true priority=critical url=http://$GUEST_HOST_IP:$PORT/preseed.cfg hostname=$HOSTNAME_ domain=internal" \
-        || fail "qemu exited w/ $?"
+    if [[ -n "$HEADLESS" ]]; then
+        run_headless_install
+    else
+        "${QEMU[@]}" || fail "qemu exited w/ $?"
+    fi
 
     grep -q 'GET /idempotency-check.sh' "$WORK_DIR/http.log" \
         || fail "late_command never fetched our files - did the install complete?"
@@ -192,6 +211,28 @@ install() {
     cp -- "$WORK_DIR/ovmf_vars.fd" "$WORK_DIR/ovmf_vars.installed.fd" || fail
     echo "install done & snapshotted as 'installed'; boot it via [${0##*/} run]. credentials:"
     print_creds
+}
+
+
+# runs the install w/o a window, giving up after $INSTALL_TIMEOUT secs, e.g. when the
+# installer is stuck on a prompt; a screenshot of the VM is then saved for debugging
+run_headless_install() {
+    local mon="$WORK_DIR/monitor.sock" shot="$WORK_DIR/install-timeout.png" pid i
+
+    command -v socat > /dev/null || fail "[socat] not found"
+    rm -f -- "$mon" "$shot"
+    "${QEMU[@]}" -monitor "unix:$mon,server=on,wait=off" &
+    pid=$!
+    for ((i = 0; i < INSTALL_TIMEOUT; i += 10)); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 10
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        printf 'screendump %s -f png\nquit\n' "$shot" | socat -t 5 - "UNIX-CONNECT:$mon" > /dev/null
+        wait "$pid"
+        fail "install didn't finish in ${INSTALL_TIMEOUT}s; see the VM's screen in [$shot]"
+    fi
+    wait "$pid" || fail "qemu exited w/ $?"
 }
 
 
@@ -206,7 +247,36 @@ run() {
     qemu_common
     echo "credentials:"
     print_creds
-    "${QEMU[@]}" "${usb[@]}"
+    echo "the VM's serial console is attached to this terminal; ctrl-a x quits qemu"
+    "${QEMU[@]}" "${usb[@]}" -serial mon:stdio
+}
+
+
+check() {
+    local url cmd rc
+
+    command -v expect > /dev/null || fail "[expect] not found"
+    [[ -f "$WORK_DIR/disk.qcow2" ]] || fail "no disk image; run [${0##*/} install] first"
+    prepare > /dev/null  # serves the current vm-checks.sh & btrfs-setup.sh
+    start_http_server
+    HEADLESS=1
+    qemu_common
+
+    url="http://$GUEST_HOST_IP:$PORT"
+    # retry, as networking may still be coming up right after login:
+    cmd="curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /tmp/vm-checks.sh $url/vm-checks.sh"
+    cmd+=" && curl -fsS -o /tmp/btrfs-setup.sh $url/btrfs-setup.sh"
+    cmd+=" && sudo bash /tmp/vm-checks.sh $USER /tmp/btrfs-setup.sh"
+    echo "booting the VM headless on a throwaway overlay to run vm-checks.sh in it (log in [$WORK_DIR/check.log])..."
+    # -snapshot keeps its overlay in TMPDIR (default /var/tmp):
+    TMPDIR="$WORK_DIR" expect -f "$SELF_DIR/vm-check.exp" "$LUKS_PASSWD" "$USER" "$PASSWD" "$cmd" -- \
+        "${QEMU[@]}" -snapshot -serial stdio -monitor none | tee "$WORK_DIR/check.log"
+    rc="${PIPESTATUS[0]}"
+    case "$rc" in
+        0) echo "vm checks passed" ;;
+        1) fail "vm checks failed, see FAIL lines in [$WORK_DIR/check.log]" ;;
+        *) fail "running vm checks failed w/ $rc, see [$WORK_DIR/check.log]" ;;
+    esac
 }
 
 
@@ -220,8 +290,9 @@ reset() {
 main() {
     local opt attrs
 
-    while getopts 'd:H:u:m:c:p:' opt; do
+    while getopts 'nd:H:u:m:c:p:' opt; do
         case "$opt" in
+            n) HEADLESS=1 ;;
             d) WORK_DIR="$OPTARG" ;;
             H) HOSTNAME_="$OPTARG" ;;
             u) USB="$OPTARG" ;;
@@ -248,6 +319,7 @@ main() {
         prepare) prepare ;;
         install) install ;;
         run)     run ;;
+        check)   check ;;
         reset)   reset ;;
         *) fail "unknown command [$1]" ;;
     esac

@@ -1,0 +1,82 @@
+#!/usr/bin/expect -f
+#
+# Drives a test VM over its serial console: unlocks LUKS, logs in, runs given
+# shell command, powers the VM off & exits w/ the command's exit code.
+# Ran by `vm.sh check`; the VM's serial console needs to be its primary console
+# (i.e. last console= kernel param) & qemu's serial needs to be on stdio.
+#
+# usage: vm-check.exp <luks passphrase> <user> <password> <shell cmd> -- <qemu cmd...>
+#
+# exit codes: the shell cmd's exit code; 100+ for our own failures
+
+if {[llength $argv] < 6 || [lindex $argv 4] ne "--"} {
+    puts stderr "usage: vm-check.exp <luks passphrase> <user> <password> <shell cmd> -- <qemu cmd...>"
+    exit 100
+}
+lassign $argv luks user pass cmd
+set qemu [lrange $argv 5 end]
+
+proc die {code msg} {
+    puts "\nERR: $msg"
+    catch {close}
+    exit $code
+}
+
+spawn {*}$qemu
+
+# boot to LUKS prompt:
+set timeout 300
+expect {
+    -re {unlock disk [^:]*: } { send -- "$luks\r" }
+    timeout { die 101 "no LUKS passphrase prompt on the serial console - is console=ttyS0 the last console= kernel param?" }
+    eof     { die 101 "qemu exited before the LUKS prompt" }
+}
+
+# log in:
+expect {
+    -re {login: $} { send -- "$user\r" }
+    -re {unlock disk [^:]*: } { die 102 "LUKS passphrase was rejected" }
+    timeout { die 102 "no login prompt on the serial console" }
+    eof     { die 102 "qemu exited before the login prompt" }
+}
+expect {
+    "Password: " { send -- "$pass\r" }
+    timeout { die 103 "no password prompt" }
+}
+
+# get a predictable shell; note zsh greets a new user w/ its newuser-install menu.
+# PS1 is quoted so that its echo doesn't match the prompt itself:
+set timeout 60
+expect {
+    "Login incorrect" { die 103 "login failed" }
+    "Quit and do nothing" { send -- "q"; exp_continue }
+    -re {[%#$] $} { send -- "exec bash --norc --noprofile\r" }
+    timeout { die 104 "no shell prompt after login" }
+}
+send -- "PS1='VMCH''K> '\r"
+expect {
+    "VMCHK> " {}
+    timeout { die 104 "couldn't set up the shell prompt" }
+}
+
+# run the cmd; sudo may ask for our password:
+set timeout 1800
+send -- "$cmd; echo \"VMCHECK-RC=\$?\"\r"
+expect {
+    -re {\[sudo[^\n]*: $} { send -- "$pass\r"; exp_continue }
+    -re {VMCHECK-RC=([0-9]+)} { set rc $expect_out(1,string) }
+    timeout { die 105 "cmd didn't finish in time" }
+    eof     { die 105 "qemu exited while running the cmd" }
+}
+
+# power off & wait for qemu to exit:
+set timeout 120
+expect "VMCHK> "
+send -- "sudo poweroff\r"
+expect {
+    -re {\[sudo[^\n]*: $} { send -- "$pass\r"; exp_continue }
+    eof {}
+    timeout { die 106 "VM didn't power off" }
+}
+catch {wait}
+exit $rc
