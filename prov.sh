@@ -10303,7 +10303,8 @@ is_wayland() {
 #
 # @returns {bool}  true, if provided url was a valid url.
 is_valid_url() {
-    local regex='^(https?|ftp|file)://[-A-Za-z0-9\+&@#/%?=~_|!:,.;]*[-A-Za-z0-9\+&@#/%=~_|]$'  # note the end anchor: url is interpolated into eval'd exe() commands
+    # syntax check only, not a safe-for-eval check: shell metachars like ;&| are valid url chars
+    local regex='^(https?|ftp|file)://[-A-Za-z0-9\+&@#/%?=~_|!:,.;]*[-A-Za-z0-9\+&@#/%=~_|]$'
     [[ "$1" =~ $regex ]]
 }
 
