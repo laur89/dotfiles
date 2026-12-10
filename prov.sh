@@ -136,7 +136,6 @@ declare -a MANUAL_STEPS=(  # note this list is potentially modified later on
     'ublock whitelist, filters (should be saved somewhere)'
     'run install_keepassxc_unlock() interactively'
     'import keepassxc browser plugin config'
-    'set the firefox config, see details @ setup_firefox()'
     'install/load chromium Surfingkeys plugin config from [https://github.com/laur89/surfingkeys-config/]'
     'update system firmware'
     'download seafile libraries'
@@ -9303,9 +9302,10 @@ install_tridactyl_native_messenger() {  # https://github.com/tridactyl/native_me
 # - https://github.com/mbnuqw/sidebery
 # - https://github.com/openstyles/stylus
 setup_firefox() {
-    local conf_dir profile
+    local conf_dir profile chrome_d user_js begin end
+    local -a prefs
 
-    readonly conf_dir="$HOME/.config/mozilla"
+    readonly conf_dir="$HOME/.config/mozilla/firefox"
 
     # install tridactyl native messenger:  https://github.com/tridactyl/tridactyl#extra-features
     #                                      https://github.com/tridactyl/native_messenger
@@ -9314,27 +9314,49 @@ setup_firefox() {
     install_tridactyl_native_messenger
     install_anything_sync
 
-    return # TODO !!!! verify below and remove this line
-
-    # install custom css/styling {  # see also https://github.com/MrOtherGuy/firefox-csshacks
-    is_d "$conf_dir" || return 1
-    profile="$(find "$conf_dir" -mindepth 1 -maxdepth 1 -type d -name '*default-release')"
+    # the profile our firefox install uses; firefox only creates it on its first start:
+    [[ -f "$conf_dir/profiles.ini" ]] && profile="$(awk -F= '/^\[/ {s = /^\[Install/} s && $1 == "Default" {print $2; exit}' "$conf_dir/profiles.ini")"
+    if [[ -z "$profile" ]]; then
+        report "no firefox profile in [$conf_dir] yet, skipping its config"
+        MANUAL_STEPS+=("start firefox once, then re-run ${FUNCNAME[0]}()")
+        return 0
+    fi
+    [[ "$profile" != /* ]] && profile="$conf_dir/$profile"
     is_d "$profile" || return 1
-    ensure_d "$profile/chrome" || return 1
-    clone_or_pull_repo  MrOtherGuy/firefox-csshacks  "$profile/chrome/"
-    # }
 
-    # !!!!!!!!!!!!!!!! DO NOT MISS THESE !!!!!!!!!!!!!!!!
-    # manual edits in about:config :
-    # -  toolkit.cosmeticAnimations.enabled -> false   # remove fullscreen animation
-    # -  full-screen-api.ignore-widgets -> true        # remove window decorations in non-fullscreen; note it still requires F11 toggle!
-    # -  intl.charset.fallback.utf8_for_file -> true   # per https://wiki.archlinux.org/title/Mutt#Viewing_HTML ; see neomutt/macros for [iconv -c --to-code=UTF8]
-    # - change these 2 pre-existing values to 127.0.0.1:  # TODO: is it really needed? those addresses could already be blocked by hosts?
-    #   - toolkit.telemetry.dap_leader
-    #   - toolkit.telemetry.dap_helper
-    # - browser.sessionstore.interval -> 600000        # store current session status to disk every 10m (default is 15s); TODO: any point if profile is in memory anyway?
+    # about:config prefs; firefox applies user.js on every start. we own the block between
+    # the markers & rewrite it on every run:
+    prefs=(
+        'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);  // load chrome/userChrome.css'
+        'user_pref("toolkit.cosmeticAnimations.enabled", false);  // no fullscreen animation'
+        'user_pref("full-screen-api.ignore-widgets", true);  // no window decorations in non-fullscreen; still requires the F11 toggle'
+        'user_pref("intl.charset.fallback.utf8_for_file", true);  // https://wiki.archlinux.org/title/Mutt#Viewing_HTML ; see neomutt/macros for [iconv -c --to-code=UTF8]'
+        # TODO: are these 2 really needed? those addresses could already be blocked by hosts?
+        'user_pref("toolkit.telemetry.dap_leader", "127.0.0.1");'
+        'user_pref("toolkit.telemetry.dap_helper", "127.0.0.1");'
+        # TODO: any point if profile is in memory anyway?
+        'user_pref("browser.sessionstore.interval", 600000);  // store session to disk every 10m (default is 15s)'
+    )
+    user_js="$profile/user.js"
+    begin='// BEGIN prov-sh managed prefs'
+    end='// END prov-sh managed prefs'
+    if [[ -f "$user_js" ]]; then
+        sed -i "\\|^${begin}\$|,\\|^${end}\$|d" "$user_js" || { err "removing old managed block from [$user_js] failed"; return 1; }
+    fi
+    printf '%s\n' "$begin" "${prefs[@]}" "$end" >> "$user_js" || { err "writing [$user_js] failed"; return 1; }
 
-    # !!!!!!!!!!!!!!!! DO NOT MISS THESE !!!!!!!!!!!!!!!!
+    # custom css/styling, see https://github.com/MrOtherGuy/firefox-csshacks
+    # its modules only apply once @import'ed in chrome/userChrome.css (which the repo
+    # .gitignores, so pulls never touch it); see its userChrome_example.css for upstream's
+    # example set, and https://mrotherguy.github.io/firefox-csshacks/ to browse modules:
+    chrome_d="$profile/chrome"
+    clone_or_pull_repo  MrOtherGuy/firefox-csshacks  "$chrome_d/" || return 1
+    if [[ ! -e "$chrome_d/userChrome.css" ]]; then
+        printf '%s\n' \
+            '/* @import modules from chrome/ here, before any other rules, e.g.:' \
+            ' *   @import url(chrome/autohide_menubar.css);' \
+            ' * see userChrome_example.css for an example set. */' >| "$chrome_d/userChrome.css" || return 1
+    fi
 }
 
 
