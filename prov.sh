@@ -30,6 +30,7 @@
 # - return codes: 0 - ok; 1 - failure; 2 - (for install_*/fetch_* & co.) already
 #   installed/up-to-date, i.e. skipped (see is_installed()). when a callee may return 2,
 #   propagate it w/ `|| return`, don't remap it via `|| return 1`.
+#   name the local var capturing a return code `e` (e.g. `cmd || e=$?; ...; return "${e:-0}"`).
 # - err() & report() print to stderr ($1 msg); fail() is err() + exit 1. their optional
 #   $2 is the caller name to print, or -N to attribute the msg N stack frames further up
 #   than err()'s caller, e.g. a helper validating its args uses -1 to name its own caller.
@@ -2622,7 +2623,7 @@ install_games() {
 #
 # note this is only manually executed, not during automatic install/upgrades
 upgrade_firmware() {
-    local c
+    local e
 
     # display all devices detected by fwupd:
     exe -c 0,2 'fwupdmgr get-devices' || return 1
@@ -2632,12 +2633,12 @@ upgrade_firmware() {
 
     # if updates are available, they'll be displayed:
     exe -c 0,2 -r 'fwupdmgr get-updates'
-    c=$?
-    if [[ $c -eq 2 ]]; then
+    e=$?
+    if [[ $e -eq 2 ]]; then
         report "no updates avail"
         return 0
-    elif [[ $c -ne 0 ]]; then
-        return $c
+    elif [[ $e -ne 0 ]]; then
+        return $e
     fi
 
     # downlaod and apply all updates (will be prompted first)
@@ -5717,7 +5718,7 @@ create_deb_install_and_store2() {
 # runs checkinstall in current working dir, and copies the created
 # .deb file to $BASE_BUILDS_DIR/
 create_deb_install_and_store() {
-    local opt cmd ver pkg_name exit_sig OPTIND
+    local opt cmd ver pkg_name e OPTIND
 
     while getopts 'C:' opt; do
         case "$opt" in
@@ -5738,10 +5739,10 @@ create_deb_install_and_store() {
         -D --default --fstrans=no \
         --pkgname=$pkg_name --pkgversion=$ver \
         --pakdir=$BASE_BUILDS_DIR $cmd"
-    exit_sig="$?"
+    e="$?"
 
-    if [[ "$exit_sig" -ne 0 ]]; then
-        err "checkinstall run for [$pkg_name] failed w/ [$exit_sig]. abort."
+    if [[ "$e" -ne 0 ]]; then
+        err "checkinstall run for [$pkg_name] failed w/ [$e]. abort."
         return 1
     fi
 
@@ -9910,7 +9911,7 @@ generate_ssh_key() {
 #           -c <code> or -i options were passed
 #  -s       silent stdout - do not print
 exe() {
-    local opt OPTIND cmd exit_sig ignore_errs retain_code silent ok_code
+    local opt OPTIND cmd e ignore_errs retain_code silent ok_code
     local -a ok_codes
 
     ok_codes=(0)  # default
@@ -9937,20 +9938,20 @@ exe() {
     [[ -z "$silent" ]] && >&2 echo -e "${COLORS[GREEN]}-->${COLORS[OFF]} exe [${COLORS[YELLOW]}${cmd}${COLORS[OFF]}]"
     # TODO: collect and log command execution stderr?
     eval "$cmd"
-    readonly exit_sig=$?
+    readonly e=$?
 
-    if [[ -z "$ignore_errs" ]] && ! list_contains "$exit_sig" "${ok_codes[@]}"; then
+    if [[ -z "$ignore_errs" ]] && ! list_contains "$e" "${ok_codes[@]}"; then
         if [[ "$LOGGING_LVL" -ge 1 ]]; then
-            echo -e "    ERR CMD: [$cmd] (exit code [$exit_sig])" >> "$EXECUTION_LOG"
+            echo -e "    ERR CMD: [$cmd] (exit code [$e])" >> "$EXECUTION_LOG"
             echo -e "        LOC: [$(pwd -P)]" >> "$EXECUTION_LOG"
         fi
 
-        err "command exited w/ [$exit_sig]"
-        return $exit_sig
+        err "command exited w/ [$e]"
+        return $e
     fi
 
     [[ "$LOGGING_LVL" -ge 10 ]] && echo "OK CMD: $cmd" >> "$EXECUTION_LOG"
-    [[ -n "$retain_code" ]] && return $exit_sig || return 0
+    [[ -n "$retain_code" ]] && return $e || return 0
 }
 
 
@@ -10549,7 +10550,7 @@ is_same_json() {
 # consider also py package 'checksumdir'
 # https://unix.stackexchange.com/a/35834/47501
 sumtree() {
-    local f usage OPTIND opt dir rc
+    local f usage OPTIND opt dir e
 
     f="$(funname)"
     readonly usage="\n$f: get cumulative md5 sum of all files of either
@@ -10580,7 +10581,7 @@ sumtree() {
     else
         find . -type f -exec md5sum -- {} \+ | sort -k 2 | md5sum | cut -d' ' -f 1
     fi
-    rc=$?
+    e=$?
 
     # to ignore file names; note we could also bake parallel in this command as above
     #find . -type f -exec md5sum {} \; | cut -d' ' -f1 | sort | md5sum
@@ -10592,7 +10593,7 @@ sumtree() {
     #hashdeep -r -l -j0 -c md5 . | md5sum  # follows symlinks by default!
 
     [[ -n "$dir" ]] && popd &>/dev/null
-    return "$rc"
+    return "$e"
 }
 
 
