@@ -2358,7 +2358,7 @@ update_clock() {
 
     if [[ "${diff#-}" -gt 30 ]]; then
         report "system time diff to remote source is [${diff}s] - updating clock..."
-        exe "sudo date -s '$(date -d @${remote_time} '+%Y-%m-%d %H:%M:%S')'" || { err "setting system time w/ \$ date failed w/ $?"; return 1; }
+        exe "sudo date -s '$(date -d @${remote_time} '+%Y-%m-%d %H:%M:%S')'" || { err "setting system time w/ date failed w/ $?"; return 1; }
     fi
 
     return 0
@@ -2431,7 +2431,7 @@ create_apt_source() {
             keyfiles="$keyfile"
         else
             keyfile="$APT_KEY_DIR/${name}-${c}.gpg"
-            keyfiles+=",$keyfile"  # TODO: does it allow comma-separation?
+            keyfiles+=" $keyfile"  # deb822 multi-value fields are whitespace-separated
         fi
 
         f="$TMP_DIR/.apt-key_${name}-${RANDOM}.gpg"
