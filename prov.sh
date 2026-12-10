@@ -8561,9 +8561,9 @@ setup_tcpdump() {
 
 # make sure resolvconf (or openresolv?) pkg is installed for seamless resolv config updates & dnsmasq usage (as per https://unix.stackexchange.com/a/406724/47501)
 #
-# note we no longer are using dnsmasq - unsing systemd-resolved instead
+# note we no longer are using dnsmasq - using systemd-resolved instead
 setup_dnsmasq() {
-    local dnsmasq_conf dnsmasq_conf_dir i
+    local dnsmasq_conf dnsmasq_conf_dir
 
     readonly dnsmasq_conf="$CZ_DOTFILES/config_files/dnsmasq.conf"
     readonly dnsmasq_conf_dir='/etc/dnsmasq.d'
@@ -8576,32 +8576,6 @@ setup_dnsmasq() {
     is_d "$dnsmasq_conf_dir" || return 1
     is_f -nm 'cannot update config' "$dnsmasq_conf" || return 1
     exe "sudo install -m644 -C '$dnsmasq_conf' '$dnsmasq_conf_dir'" || { err "installing [$dnsmasq_conf] failed w/ $?"; return 1; }
-
-
-    # old ver, directly updating /etc/dnsmasq.conf:
-    #exe "sudo sed -i --follow-symlinks '/^cache-size=/d' '$dnsmasq_conf'"
-    #exe "echo cache-size=10000 | sudo tee -a $dnsmasq_conf > /dev/null"
-
-    #exe "sudo sed -i --follow-symlinks '/^local-ttl=/d' '$dnsmasq_conf'"
-    #exe "echo local-ttl=10 | sudo tee -a $dnsmasq_conf > /dev/null"
-
-    ## lock dnsmasq to be exposed only to localhost:
-    #exe "sudo sed -i --follow-symlinks '/^listen-address=/d' '$dnsmasq_conf'"
-    #exe "echo listen-address=::1,127.0.0.1 | sudo tee -a $dnsmasq_conf > /dev/null"
-
-
-    # TODO: not sure about this bit:
-    #if [[ "$PROFILE" != work ]]; then
-        #exe "sudo sed -i --follow-symlinks '/^server=/d' '$dnsmasq_conf'"
-        #for i in 1.1.1.1   8.8.8.8; do
-            #exe "echo server=$i | sudo tee -a $dnsmasq_conf > /dev/null"
-        #done
-
-        ## no-resolv stops dnsmasq from reading /etc/resolv.conf, and makes it only rely on servers defined in $dnsmasq_conf
-        #if ! grep -Fxq 'no-resolv' "$dnsmasq_conf"; then
-            #exe "echo no-resolv | sudo tee -a $dnsmasq_conf > /dev/null"
-        #fi
-    #fi
 }
 
 
@@ -8837,7 +8811,7 @@ install_veracrypt() {
 
 # thunderbird fork
 install_betterbird() {  # https://www.betterbird.eu/downloads/
-    err "do not call, using flatpak atm"; return
+    err 'do not call, using flatpak atm'; return
     local url='https://www.betterbird.eu/downloads/get.php?os=linux&lang=en-US&version=release'
 
     install_from_url -D -d "$BASE_PROGS_DIR" betterbird "$url" || return 1
@@ -8880,13 +8854,14 @@ install_binance() {
 # ❯ curl 'https://download2.interactivebrokers.com/installers/tws/latest-standalone/version.json?callback=twslatest_callback'  # latest
 # ❯ curl 'https://download2.interactivebrokers.com/installers/tws/stable-standalone/version.json?callback=twsstable_callback'  # stable
 install_ibkr_tws() {
-    local url t ver
+    local url t
     #https://download2.interactivebrokers.com/installers/tws/latest-standalone/tws-latest-standalone-linux-x64.sh  # latest, offline (doesn't self-update)
     #https://download2.interactivebrokers.com/installers/tws/latest/tws-latest-linux-x64.sh  # latest, self-uppdating
     url='https://download2.interactivebrokers.com/installers/tws/stable/tws-stable-linux-x64.sh'  # stable, self-updating
     t='/progs/tws'
 
     # we'd track version only if installing the offline version, not self-updating one:
+    #local ver
     #ver="$(resolve_ver "$url")" || return 1  # alternatively curl-grep version directly from above-listed /version.json assets
     #is_installed "$ver" tws && return 2
     # note check for the launcher, not $t itself, as bind-create below creates $t even if the install fails:
