@@ -11036,7 +11036,7 @@ popd() {
 
 # shellcheck disable=SC2329
 cleanup() {
-    [[ -n "$__CLEANUP_EXECUTED_MARKER" || -z "$MODE" ]] && return  # don't invoke more than once.
+    [[ -z "$MODE" ]] && return  # defensive: our EXIT trap is only set once MODE is
 
     [[ -s "$NPMRC_BAK" ]] && exe "mv -- '$NPMRC_BAK' $HOME/.npmrc"   # move back
 
@@ -11073,8 +11073,6 @@ cleanup() {
 
     # note --one-file-system, so we'd never descend into e.g. a still-mounted $LUKS_USB:
     [[ "$TMP_DIR" == */."${SELF}".?????? && -d "$TMP_DIR" ]] && sudo rm -rf --one-file-system -- "$TMP_DIR"
-
-    readonly __CLEANUP_EXECUTED_MARKER=1  # states cleanup() has been invoked;
 }
 
 
