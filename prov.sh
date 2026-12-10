@@ -1510,9 +1510,6 @@ install_deps() {
     # from within zsh, upgrade plugins via  $ `zinit update [--parallel]`  # tags: upgrade zsh plugin upgrade
     _install_zsh_deps() {
         clone_or_pull_repo zdharma-continuum/zinit "$BASE_PROGS_DIR"  # https://github.com/zdharma-continuum/zinit#manual
-
-        # default ZINIT[HOME_DIR], where zinit creates all working dirs:
-        ensure_d "$HOME/.local/share/zinit/"  # same as $XDG_DATA_HOME/zinit/
     }
 
     _install_vifm_deps() {
