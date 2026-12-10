@@ -111,6 +111,7 @@ readonly BASE_DATA_DIR='/data'  # try to keep this value in sync with equivalent
 readonly BASE_PROGS_DIR='/progs'
 readonly BASE_BUILDS_DIR="$BASE_PROGS_DIR/custom_builds"  # hosts our built progs and/or their .deb packages;
 readonly CZ_DOTFILES="$HOME/.local/share/chezmoi"
+readonly FULL_INSTALL_MARKER='/var/lib/prov/full-install.done'  # written by full_install() once completed; see is_initial_setup()
 
 readonly SELF="${0##*/}"
 
@@ -2306,12 +2307,10 @@ mount_usb() {
 
 setup() {
     if is_interactive && [[ "$MODE" -eq 1 ]]; then
-        mount_usb  # TODO: detect not only MODE==1, but if _very initial_ installation, as we won't have USB at hand most of the time
+        is_initial_setup && mount_usb  # later on the USB likely isn't at hand; define_secret() then asks for the kpxc db location
         setup_ssh
         import_chezmoi_key
     fi
-    # TODO: need to bail out if very initial setup (and/or cz not set up yet)
-    #       and in noninteractive mode, as cz is a hard requirement:
     is_interactive && setup_chezmoi  # interactive as templates might prompt for data
     source_shell_conf  # so we get our env vars after dotfiles are pulled in
     is_interactive && [[ "$MODE" -eq 1 ]] && setup_gpg  # call after source_shell_conf()
@@ -8373,6 +8372,8 @@ full_install() {
     [[ "$PROFILE" == work ]] && exe_work_funs
     setup_btrfs  # late, so snapper won't create bunch of snapshots due to apt operations
     is_pkg_installed podman && setup_podman
+
+    exe "sudo install -D -m644 /dev/null '$FULL_INSTALL_MARKER'"
 }
 
 
@@ -10760,6 +10761,12 @@ is_interactive() {
 }
 
 
+# true until full_install() has completed on this system
+is_initial_setup() {
+    [[ ! -e "$FULL_INSTALL_MARKER" ]]
+}
+
+
 # Checks whether the provided function name is actually a defined function.
 #
 # @param {string}   fun     name of the function whose validity to check.
@@ -11099,6 +11106,8 @@ while getopts 'NFSUQOP:L:T:h' OPT; do
 done
 shift "$((OPTIND-1))"
 [[ "$#" -eq 1 ]] || fail "exactly 1 arg (profile) required, got $#"
+# chezmoi is a hard requirement, and setting it up needs interaction:
+is_noninteractive && is_initial_setup && fail 'initial setup needs to be run interactively'
 
 # TODO: deprecate work/personal profile selection! if differentiation is needed,
 #       then define it from env vars or pre-configured hostnames

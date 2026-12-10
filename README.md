@@ -78,8 +78,8 @@ steps separately apart from the full installation mode.
 1. execute script:
     * `./prov.sh -F personal|work`
     * optionally pass `-N` option for non-interactive (ie standalone) mode,
-      e.g. `./prov.sh -N personal`; don't do this for the first full
-      install tho.
+      e.g. `./prov.sh -N personal`; not possible until the first full
+      install has completed (see `is_initial_setup()`).
 
 ### Single task:
 
