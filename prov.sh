@@ -448,8 +448,9 @@ _setup_lieer_account() {
     for i in .gmailieer.json .credentials.gmailieer.json; do
         [[ -e "$acc_root/$i" ]] && continue
         define_secret || return 1
-        keepassxc-cli attachment-export -q -- "$KPXC_DB" "$acc" "$i" \
-            "$acc_root/$i" <<< "$KPXC_PASS" || { err "[$i] export for [$acc_root] failed w/ $?"; return 1; }
+        ( umask 077
+          keepassxc-cli attachment-export -q -- "$KPXC_DB" "$acc" "$i" "$acc_root/$i" <<< "$KPXC_PASS"
+        ) || { err "[$i] export for [$acc_root] failed w/ $?"; return 1; }
     done
 
     #NOTMUCH_CONFIG="$nm_conf" gmi init -C "$acc_root" || { err "[gmi init] failed w/ $?"; return 1; }
@@ -1509,7 +1510,7 @@ install_deps() {
     #
     # from within zsh, upgrade plugins via  $ `zinit update [--parallel]`  # tags: upgrade zsh plugin upgrade
     _install_zsh_deps() {
-        clone_or_pull_repo zdharma-continuum/zinit "$BASE_PROGS_DIR"  # https://github.com/zdharma-continuum/zinit#manual
+        clone_or_pull_repo  zdharma-continuum/zinit "$BASE_PROGS_DIR"  # https://github.com/zdharma-continuum/zinit#manual
     }
 
     _install_vifm_deps() {
@@ -1951,8 +1952,8 @@ import_chezmoi_key() {
     define_secret || return 1
     report 'loading chezmoi key...'
     ensure_d "$(dirname -- "$t")" || return 1
-    keepassxc-cli attachment-export -q -- "$KPXC_DB" 'chezmoi-key' key.txt "$t" <<< "$KPXC_PASS" || { err "[chezmoi-key] import failed w/ $?"; return 1; }
-    chmod 600 "$t"
+    ( umask 077; keepassxc-cli attachment-export -q -- "$KPXC_DB" 'chezmoi-key' key.txt "$t" <<< "$KPXC_PASS" ) \
+        || { err "[chezmoi-key] import failed w/ $?"; return 1; }
 }
 
 
@@ -2084,9 +2085,13 @@ setup_private_asset_perms() {
             "$XDG_DATA_HOME/atuin/" \
             "$XDG_CONFIG_HOME/revolut-py/" \
             "$XDG_CONFIG_HOME/zsh/" \
+            "$XDG_STATE_HOME/zsh/" \
+            "$XDG_STATE_HOME/neomutt/" \
+            "$XDG_CACHE_HOME/neomutt/" \
             "$RLWRAP_HOME" \
             "$XDG_STATE_HOME/memy/" \
             "$XDG_CONFIG_HOME/containers/auth.json" \
+            "$BASE_DATA_DIR/nocow/mail/" \
                 ; do
         [[ -e "$i" ]] || { err "expected to find [$i] for permission sanitization, but it doesn't exist; is it normal?"; continue; }
         [[ -d "$i" && "$i" != */ ]] && i+='/'
@@ -5175,7 +5180,7 @@ install_worktrunk() {  # https://github.com/max-sixty/worktrunk
 #
 # NOTE: mcp is likely configured globally at ~/.claude.json (we don't want to move this under ~/.config to apply to all claude accounts)
 #   - this also means if you change the default install dir, you gotta update .claud.json!
-# NOTE2: there's also a note/instruction in CLAUDE.md to use fff for search, per fff docs
+# NOTE2: there should also be a note/instruction in CLAUDE.md to use fff for search, per fff docs;
 # NOTE3: no longer installed nor registered as MCP by default (see install_devstuff()); it was rarely
 #        used (44 calls vs 6k+ Bash ones over all sessions, all greps), as rg/serena/codegraph cover it
 # - see also/alternatives:
@@ -5609,8 +5614,7 @@ install_kanata() {
     add_user -s -g 'input,uinput' kanata  # note an existing (non-system) kanata user is left as-is
 
     if [[ -s "$conf_src" ]]; then
-        ensure_d -s "$target_d" || return 1
-        exe "sudo install -m644 -CT '$conf_src' '$target_d/kanata.kbd'" || { err "installing [$conf_src] failed w/ $?"; return 1; }
+        exe "sudo install -m644 -CTD '$conf_src' '$target_d/kanata.kbd'" || { err "installing [$conf_src] failed w/ $?"; return 1; }
     fi
 
     install_bin_from_git -n 'kanata_linux_cmd_allowed_x64' -N kanata -O root:kanata -P 754  jtroo/kanata 'linux-binaries-x64.zip'
@@ -9435,7 +9439,7 @@ add_user() {
 
     user="$1"
 
-    if ! id -- "$user" >/dev/null 2>&1; then
+    if ! id -- "$user" &>/dev/null; then
         # note useradd exits w/ 9 just like groupadd if target already exists
         exe "sudo useradd --no-create-home ${opts[*]} --shell /bin/false --user-group $user" || return $?
     fi
@@ -9460,7 +9464,7 @@ setup_swappiness() {
     readonly target=100  # on spinning disks you'd want to set this lower; believe kernel default is 60
     current="$(</proc/sys/vm/swappiness)"
     is_digit "$current" || { err "couldn't find current swappiness value, not a digit: [$current]"; return 1; }
-    [[ "$target" -eq "$current" ]] && return 0
+    [[ "$target" == "$current" ]] && return 0
 
     _sysctl_conf '50-swappiness.conf' 'vm.swappiness' "$target"
 }
@@ -9874,7 +9878,7 @@ check_connection() {
     timeout=3  # in seconds
     ip='http://www.google.com'
     wget --no-check-certificate -q --user-agent="$USER_AGENT" --spider \
-        --timeout=$timeout -- "$ip" > /dev/null 2>&1  # works in networks where ping is not allowed
+        --timeout=$timeout -- "$ip" &>/dev/null  # works in networks where ping is not allowed
 }
 
 
