@@ -2293,7 +2293,7 @@ mount_usb() {
             # note close the mapping on failure, as otherwise a retry fails on cryptsetup open, and
             # cleanup() only closes it if $LUKS_USB exists:
             exe "sudo mkdir -p -- '$LUKS_USB'" || { sudo cryptsetup close luksvol1; continue; }
-            exe "sudo mount /dev/mapper/luksvol1 '$LUKS_USB'" || { sudo rm -r -- "$LUKS_USB"; sudo cryptsetup close luksvol1; continue; }
+            exe "sudo mount /dev/mapper/luksvol1 '$LUKS_USB'" || { sudo rmdir -- "$LUKS_USB"; sudo cryptsetup close luksvol1; continue; }
             KPXC_DB="$LUKS_USB/passdb/passwd_db.kdbx"
             # note unmount is done from cleanup()
             return
@@ -11017,12 +11017,12 @@ is_single() {
 
 # shellcheck disable=SC2329
 pushd() {
-    command pushd "$@" > /dev/null
+    command pushd "$@" >/dev/null
 }
 
 # shellcheck disable=SC2329
 popd() {
-    command popd > /dev/null
+    command popd >/dev/null
 }
 
 
@@ -11039,7 +11039,7 @@ cleanup() {
     [[ -d "$LUKS_USB" ]] && \
             exe "sudo umount '$LUKS_USB'" && \
             exe "sudo cryptsetup close luksvol1" && \
-            exe "sudo rm -r -- '$LUKS_USB'"
+            exe "sudo rmdir -- '$LUKS_USB'"
 
     # shut down the build container:
     if cmd_avail docker && [[ -n "$(docker ps -qa -f status=running -f name="$BUILD_DOCK")" ]]; then
