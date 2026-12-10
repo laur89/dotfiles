@@ -3663,7 +3663,7 @@ resolve_ver() {
         for i in 'x86\S64' 'linux\S{,2}64' 'amd\S{,2}64'; do  # do not add '64bit' pattern here, should be covered by 'linux\S{,2}64'
             while read -r i; do
                 i="${i//[!0-9]/}"  # leave only digits
-                let n+=${#i}  # bump up required # of digits
+                (( n += ${#i} ))  # bump up required # of digits
             done< <(grep -Eio "$i" <<< "$v")  # find occurrences of $i in $v
         done
         v="${v//[!0-9]/}"  # leave only digits
@@ -9690,11 +9690,10 @@ get_git_tag() {
     local repo="$1" tag
 
     # NOTE: it filters for semver tag format only; perhaps change to `git -c 'versionsort.suffix=-' ls-remote --exit-code --tags --sort='v:refname' "$repo"`?
-    tag="$(git -c 'versionsort.suffix=-' \
-        ls-remote --exit-code --refs --sort='version:refname' --tags "$repo" '*.*.*' \
-        | tail --lines=1 \
-        | cut --delimiter='/' --fields=3)"
-    if [[ "$?" -ne 0 ]] || ! is_single "$tag"; then
+    if ! tag="$(git -c 'versionsort.suffix=-' \
+            ls-remote --exit-code --refs --sort='version:refname' --tags "$repo" '*.*.*' \
+            | tail --lines=1 \
+            | cut --delimiter='/' --fields=3)" || ! is_single "$tag"; then
         err "fetching [$repo] latest tag failed"
         return 1
     fi
@@ -9712,8 +9711,7 @@ get_git_sha() {
     local repo="$1" sha
 
     [[ -z "$repo" ]] && { err "no repo url provided"; return 1; }
-    sha="$(git ls-remote --exit-code "$repo" HEAD | cut -f1)"
-    if [[ "$?" -ne 0 ]] || ! is_single "$sha"; then
+    if ! sha="$(git ls-remote --exit-code "$repo" HEAD | cut -f1)" || ! is_single "$sha"; then
         err "fetching [$repo] HEAD sha failed"
         return 1
     fi
@@ -9779,7 +9777,7 @@ fail() {
 
     if [[ -z "$caller_name" || "$caller_name" =~ ^-[0-9]+$ ]]; then
         local stack=1
-        [[ -n "$caller_name" ]] && let stack+=${caller_name:1}
+        [[ -n "$caller_name" ]] && (( stack += ${caller_name:1} ))
         caller_name="$(funname "$stack")"
         [[ -n "$caller_name" ]] && caller_name="fail @ $caller_name" || caller_name=ERR
     fi
@@ -9799,7 +9797,7 @@ err() {
 
     if [[ -z "$caller_name" || "$caller_name" =~ ^-[0-9]+$ ]]; then
         local stack=1
-        [[ -n "$caller_name" ]] && let stack+=${caller_name:1}
+        [[ -n "$caller_name" ]] && (( stack += ${caller_name:1} ))
         caller_name="$(funname "$stack")"
     fi
 
@@ -9817,7 +9815,7 @@ report() {
 
     if [[ -z "$caller_name" || "$caller_name" =~ ^-[0-9]+$ ]]; then
         local stack=1
-        [[ -n "$caller_name" ]] && let stack+=${caller_name:1}
+        [[ -n "$caller_name" ]] && (( stack += ${caller_name:1} ))
         caller_name="$(funname "$stack")"
     fi
 
@@ -10003,7 +10001,7 @@ select_items() {
             echo "$hdr"
 
             #for i in "${!options[@]}"; do
-            for ((i = (( ${#options[@]} - 1 )) ; i >= 0 ; i--)); do
+            for ((i = ${#options[@]} - 1; i >= 0; i--)); do
                 printf '%3d%s) %s\n' "$((i+1))" "${choices[i]:- }" "${choices[i]:+${COLORS[BOLD]}}${options[i]}${COLORS[OFF]}"
             done
             if [[ "$msg" ]]; then echo "$msg"; fi
@@ -10143,8 +10141,11 @@ is_appimage() {
 #
 # @returns {bool}   true if system is a thinkpad laptop.
 is_thinkpad() {
+    local out
     check_progs_installed  dmidecode || return 2
-    is_laptop && sudo dmidecode | grep -A3 '^System Information' | grep -Fq 'ThinkPad'
+    is_laptop || return 1
+    out="$(sudo dmidecode -t system)" || return 1  # capture first; piping into grep -q could SIGPIPE dmidecode
+    [[ "$out" == *ThinkPad* ]]
 }
 
 
