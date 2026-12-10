@@ -6120,7 +6120,7 @@ EOF
     report 'building i3...'
 
     build_deb || { err 'build_deb() for i3 failed'; popd; return 1; }
-    exe 'sudo dpkg -i ./i3-wm_*.deb ./i3_*.deb' || { err 'installing i3 debs failed'; popd; return 1; }
+    install_debs ./i3-wm_*.deb ./i3_*.deb || { err 'installing i3 debs failed'; popd; return 1; }
 
     # put package on hold so they don't get overridden by apt-upgrade:
     exe 'sudo apt-mark hold  i3 i3-wm'
