@@ -2101,10 +2101,9 @@ setup_private_asset_perms() {
 # - global PS1
 # - shell init glue code under /etc
 setup_global_bash_settings() {
-    local global_bashrc global_profile ps1
+    local global_bashrc ps1
 
     readonly global_bashrc='/etc/bash.bashrc'
-    readonly global_profile='/etc/profile.d'   # note this stuff might be sourced by other shells than Bournes (see https://unix.stackexchange.com/a/541585/47501); sourced by /etc/profile
     readonly ps1='PS1="\[\033[0;37m\]\342\224\214\342\224\200\$([[ \$? != 0 ]] && echo \"[\[\033[0;31m\]\342\234\227\[\033[0;37m\]]\342\224\200\")[$(if [[ ${EUID} -eq 0 ]]; then echo "\[\033[0;33m\]\u\[\033[0;37m\]@\[\033[0;31m\]\h"; else echo "\[\033[0;33m\]\u\[\033[0;37m\]@\[\033[0;96m\]\h"; fi)\[\033[0;37m\]]\342\224\200[\[\033[0;32m\]\w\[\033[0;37m\]]\n\[\033[0;37m\]\342\224\224\342\224\200\342\224\200\342\225\274 \[\033[0m\]"  # own-ps1-def-marker'
 
     is_f -m 'cannot modify it' "$global_bashrc" || return 1
@@ -2115,16 +2114,9 @@ setup_global_bash_settings() {
     exe "echo '$ps1' | sudo tee -a $global_bashrc > /dev/null"
 
     ## add the script shell init glue code under /etc for convenience/global access:
-    # note this one only covers _interactive_ shells...:
+    # note this one only covers _interactive_ shells:
     exe "sudo sed -i --follow-symlinks '/^source .*global_init_marker$/d' '$global_bashrc'"
     exe "echo 'source /etc/.global-bash-init  # global_init_marker' | sudo tee -a $global_bashrc > /dev/null"
-
-    # ...and this one only covers _non-interactive_ shells (note cron still isn't covered!)
-    # (BASH_ENV is documented here: https://www.gnu.org/software/bash/manual/bash.html#index-BASH_005fENV)
-    # note we define & export BASH_ENV on separate files, as /etc/profile could be
-    # read bu other shells than Bournes (see https://unix.stackexchange.com/a/541585/47501)
-    is_d "$global_profile" || return 1
-    exe "echo -e 'BASH_ENV=/etc/.global-bash-init  # global_init_marker\nexport BASH_ENV' | sudo tee $global_profile/bash-init-global.sh > /dev/null"
 }
 
 
