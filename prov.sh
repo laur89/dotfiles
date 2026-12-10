@@ -2306,14 +2306,15 @@ mount_usb() {
 
 
 setup() {
-    if is_interactive && [[ "$MODE" -eq 1 ]]; then
-        is_initial_setup && mount_usb  # later on the USB likely isn't at hand; define_secret() then asks for the kpxc db location
-        setup_ssh
+    if is_initial_setup; then
+        mount_usb  # later on the USB likely isn't at hand; define_secret() then asks for the kpxc db location
         import_chezmoi_key
     fi
+    # setup_chezmoi() & some git clones need our ssh key; no-op if it's already loaded:
+    { is_initial_setup || { is_interactive && [[ "$MODE" -eq 1 ]]; }; } && setup_ssh
     is_interactive && setup_chezmoi  # interactive as templates might prompt for data
     source_shell_conf  # so we get our env vars after dotfiles are pulled in
-    is_interactive && [[ "$MODE" -eq 1 ]] && setup_gpg  # call after source_shell_conf()
+    is_initial_setup && setup_gpg  # call after source_shell_conf()
 
     setup_install_log_file
 
@@ -5370,7 +5371,7 @@ install_setup_mise() {
         install_bin_from_git -N mise jdx/mise '-linux-x64' || return
         cmd_avail mise || { err '[mise] not on PATH?'; return 1; }  # sanity
 
-        [[ "$MODE" -eq 1 ]] && eval "$(mise activate bash --shims)"  # use shims to load dev tools
+        is_initial_setup && eval "$(mise activate bash --shims)"  # use shims to load dev tools
 
         # set up shell autocompletion: https://mise.jdx.dev/installing-mise.html#autocompletion
         exe 'mise use --global usage'
