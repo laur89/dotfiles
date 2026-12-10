@@ -3629,7 +3629,7 @@ build_ueberzugpp() {  # https://github.com/jstkdng/ueberzugpp#build-from-source
     report 'building ueberzugpp...'
     mkpushd "$tmpdir/build" || return 1
     build_deb  ueberzugpp "${deps[@]}" || { err "build_deb() for ueberzugpp failed"; popd; return 1; }
-    exe 'sudo dpkg -i ./ueberzugpp_*.deb' || { err "installing ueberzugpp failed"; popd; return 1; }
+    install_debs ./ueberzugpp_*.deb || { err "installing ueberzugpp failed"; popd; return 1; }
 
     exe popd
     exe "sudo rm -rf -- '$tmpdir'"
@@ -4518,7 +4518,7 @@ install_bitlbee() {  # https://github.com/bitlbee/bitlbee
         # as included debian/source/format defines that format; removing the file fixed the issue.
         #exe 'dpkg-buildpackage -b'  # fyi this instead of build_deb() also works
         build_deb -C "$tmpdir"  "$name" libpurple-dev || { err "build_deb() for $name failed"; return 1; }
-        exe "sudo dpkg -i $tmpdir/purple-slack_*.deb" || { err "installing $name failed"; return 1; }
+        install_debs "$tmpdir"/purple-slack_*.deb || { err "installing $name failed"; return 1; }
         # }
 
         # put package on hold so they don't get overridden by apt-upgrade:
@@ -5631,26 +5631,21 @@ build_ddcutil() {
 
     dir="$(fetch_extract_tarball_from_git -T  rockowitz/ddcutil)" || return 1
 
+    # build & runtime deps as per debian's own ddcutil package:
     deps=(
-        i2c-tools
-        libglib2.0-0
-        libgudev-1.0-0
-        libusb-1.0-0
-        libudev1
-        libdrm2
-        libjansson4
-        libxrandr2
-        hwdata
-        libc6-dev
-        libglib2.0-dev
-        libusb-1.0-0-dev
-        libudev-dev
-        libxrandr-dev
+        libacl1-dev
+        libdbus-1-dev
         libdrm-dev
+        libglib2.0-dev
+        libi2c-dev
         libjansson-dev
+        libudev-dev
+        libusb-1.0-0-dev
+        libxrandr-dev
+        pkgconf
     )
-    build_deb -C "$dir" ddcutil "${deps[@]}" || { err "build_deb() for ddcutil failed"; return 1; }
-    exe "sudo dpkg -i $dir/ddcutil_*.deb" || { err "installing ddcutil failed"; return 1; }
+    build_deb -C "$dir" -R 'pci.ids usb.ids usbutils i2c-tools' ddcutil "${deps[@]}" || { err "build_deb() for ddcutil failed"; return 1; }
+    install_debs "$dir"/ddcutil_*.deb || { err "installing ddcutil failed"; return 1; }
     dl_log_commit "$dir"
 
     # put package on hold so they don't get overridden by apt-upgrade:
@@ -5682,7 +5677,7 @@ build_neowall() {  # https://github.com/1ay1/neowall
     )
     build_deb -C "$dir" -X '-Dwayland_backend=disabled -Dx11_backend=enabled' neowall "${deps[@]}" \
         || { err "build_deb() for neowall failed"; return 1; }
-    exe "sudo dpkg -i '$dir'/neowall_*.deb" || { err "installing neowall failed"; return 1; }
+    install_debs "$dir"/neowall_*.deb || { err "installing neowall failed"; return 1; }
     dl_log_commit "$dir"
 
     # put package on hold so they don't get overridden by apt-upgrade:
@@ -5900,7 +5895,7 @@ build_i3lock() {
     # as per project's build.sh, configure is ran from a build/ subdir, w/ --disable-sanitizers:
     build_deb -C "$tmpdir" -D '--builddirectory=build' -X '--disable-sanitizers' i3lock-color "${deps[@]}" \
         || { err "build_deb() for i3lock-color failed"; return 1; }
-    exe "sudo dpkg -i $tmpdir/i3lock-color_*.deb" || { err "installing i3lock-color failed"; return 1; }
+    install_debs "$tmpdir"/i3lock-color_*.deb || { err "installing i3lock-color failed"; return 1; }
 
     # old, checkinstall-compliant logic:
     ## compile & install:
@@ -5948,7 +5943,7 @@ build_i3lock_fancy() {
     # note this fails as-is, see https://github.com/meskarune/i3lock-fancy/issues/199
     # as a workaround add line [override_dh_auto_build:] to debian/rules
     build_deb  i3lock-fancy || { err "build_deb() for i3lock-fancy failed"; popd; return 1; }
-    exe 'sudo dpkg -i ./i3lock-fancy_*.deb' || { err "installing i3lock-fancy failed"; popd; return 1; }
+    install_debs ./i3lock-fancy_*.deb || { err "installing i3lock-fancy failed"; popd; return 1; }
 
     #create_deb_install_and_store i3lock-fancy || { popd; return 1; }
 
@@ -6002,7 +5997,7 @@ install_brillo() {
     tmpdir="$(_clone_tmp -b brillo "$repo")" || return 1
 
     build_deb -C "$tmpdir" brillo go-md2man || { err "build_deb for brillo failed"; return 1; }
-    exe "sudo dpkg -i $tmpdir/brillo_*.deb" || return 1
+    install_debs "$tmpdir"/brillo_*.deb || return 1
 
     exe "sudo rm -rf -- '$tmpdir'"
     add_to_dl_log  brillo "$ver"
@@ -6375,7 +6370,7 @@ build_polybar() {
     deps=(clang build-essential git cmake cmake-data pkg-config python3-sphinx python3-packaging libuv1-dev libcairo2-dev libxcb1-dev libxcb-util0-dev libxcb-randr0-dev libxcb-composite0-dev python3-xcbgen xcb-proto libxcb-image0-dev libxcb-ewmh-dev libxcb-icccm4-dev)
     report 'building polybar...'
     build_deb -C "$dir" polybar "${deps[@]}" || { err "build_deb() for polybar failed"; return 1; }
-    exe "sudo dpkg -i $dir/polybar_*.deb" || { err "installing polybar failed"; return 1; }
+    install_debs "$dir"/polybar_*.deb || { err "installing polybar failed"; return 1; }
     dl_log_commit "$dir"
     #}
 
@@ -6424,17 +6419,23 @@ _clone_tmp() {
 # - https://github.com/Vladimir-csp/uwsm/blob/master/build-deb.sh
 #   - example of similar stuff this function does
 # - https://optimizedbyotto.com/post/debian-packaging-from-git/
+#
+# usage: build_deb [-C dir] [-D dh_args] [-X configure_args] [-V version] [-R 'runtime_deps'] pkg_name [build_dep...]
+# build deps are installed only in the sbuild chroot; runtime deps on linked shared libs are
+# derived by dh_shlibdeps (${shlibs:Depends}), so -R is only needed for e.g. executables or data
+# files the package uses at runtime.
 build_deb() {
-    local opt pkg_name configure_extra build_deps dh_extra d ver OPTIND
+    local opt pkg_name configure_extra build_deps runtime_deps dh_extra d ver OPTIND
 
     d='.'
     ver='0.0.1-0~testing0'  # default; note dpkg treats any upstream release as newer
-    while getopts 'C:D:X:V:' opt; do
+    while getopts 'C:D:X:V:R:' opt; do
         case "$opt" in
             C) d="${OPTARG%%+(/)}" ;;  # remove trailing slash(es)
             D) readonly dh_extra="$OPTARG" ;;  # extra args for dh, e.g. '--buildsystem=cmake' or '--builddirectory=build'
             X) readonly configure_extra="$OPTARG" ;;  # extra args for the project's configure step
             V) ver="$OPTARG" ;;  # package version
+            R) runtime_deps="$(build_comma_separated_list "$OPTARG")" ;;  # space-separated runtime deps that dh_shlibdeps can't detect, i.e. anything but linked libs
             *) fail "unexpected arg passed to ${FUNCNAME[0]}()" ;;
         esac
     done
@@ -6466,7 +6467,7 @@ Build-Depends: ${build_deps:+$build_deps, }debhelper-compat (= 13)
 
 Package: $pkg_name
 Architecture: any
-Depends: \${shlibs:Depends}, \${misc:Depends}
+Depends: \${shlibs:Depends}, \${misc:Depends}${runtime_deps:+, $runtime_deps}
 Description: custom-built $pkg_name package
 " >| "$d/debian/control" || return 1
 
@@ -6509,9 +6510,9 @@ override_dh_auto_configure:
     fi
 
     # - note built .deb will end up in $d/
-    # - the --no-clean opt is as without it the clean step will require build deps to be
+    # - the --no-clean-source opt is as without it the clean step will require build deps to be
     #   installed on host, see https://www.mail-archive.com/debian-bugs-dist@lists.debian.org/msg2002932.html
-    exe "sbuild --dist=testing --no-clean --build-dir='$d' -- '$d'" || return $?
+    exe "sbuild --dist=testing --no-clean-source --build-dir='$d' -- '$d'" || return $?
 
     # older, debuild way:
     # The options -uc -us will skip signing the resulting Debian source package and
@@ -6523,6 +6524,27 @@ override_dh_auto_configure:
     #deb="$(find ../ -mindepth 1 -maxdepth 1 -type f -name '*.deb')"
     #[[ -f "$deb" ]] || { err "couldn't find built [$pkg_name] .deb in parent dir"; return 1; }
     #exe "sudo dpkg -i '$deb'" || { err "installing built .deb [$deb] failed"; return 1; }
+}
+
+
+# installs given local .deb files via apt-get, so their dependencies get installed too.
+# mirrors `dpkg -i` in always installing exactly the given files: a rebuilt package of the
+# same version gets reinstalled (build_deb() doesn't bump versions), and downgrading or
+# replacing a held package is allowed. note apt drops the hold of a package it installs, so
+# callers wanting it held need to `apt-mark hold` it again afterwards.
+#
+# usage: install_debs deb_file...
+install_debs() {
+    local f
+    local -a debs
+
+    [[ $# -eq 0 ]] && { err "no .deb files given" -1; return 1; }
+    for f in "$@"; do
+        [[ -f "$f" ]] || { err "[$f] is not a file" -1; return 1; }
+        debs+=("'$(realpath -- "$f")'")  # apt-get needs a path w/ a slash to treat it as a file
+    done
+
+    exe "sudo ${APT_ENVS:+$APT_ENVS }apt-get ${APT_OPTS:+$APT_OPTS }install --reinstall --allow-downgrades --allow-change-held-packages ${debs[*]}"
 }
 
 
