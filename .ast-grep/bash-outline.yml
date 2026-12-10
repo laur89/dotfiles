@@ -1,0 +1,25 @@
+id: bash-function
+language: Bash
+role: item
+symbolType: function
+rule:
+  kind: function_definition
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+signature: '$NAME()'
+---
+id: bash-source
+language: Bash
+role: item
+symbolType: module
+rule:
+  kind: command
+  has:
+    field: name
+    regex: '^(source|\.)$'
+  pattern: $CMD
+name: $CMD
+isImport: true
+isExported: false

@@ -1,0 +1,11 @@
+# ast-grep project config (https://ast-grep.github.io/reference/sgconfig.html);
+# picked up when ast-grep runs from this dir or below (else pass -c <path>/sgconfig.yml).
+ruleDirs: []
+# ast-grep ships no outline extractor for bash; this one lists functions & sourced files:
+#   ast-grep outline <file|dir> [--items all] [--view signatures] [--match '<regex>']
+# (a copy of the chezmoi repo's sym_src/scripts/.ast-grep/bash-outline.yml)
+outlineRules:
+  bash: .ast-grep/bash-outline.yml
+# *.sh/*.bash/*.bats are detected as bash already; the git hooks have no extension:
+languageGlobs:
+  bash: [post-checkout, post-merge, pre-commit]
