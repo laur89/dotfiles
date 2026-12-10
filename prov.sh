@@ -5660,34 +5660,34 @@ build_ddcutil() {
 }
 
 
-# TODO: WIP
 build_neowall() {  # https://github.com/1ay1/neowall
     local dir
     local -a deps
 
-    return 1  # TODO: build doesn't succeed yet, see the issue we opened
+    dir="$(fetch_extract_tarball_from_git -T  1ay1/neowall)" || return
 
-    dir="$(fetch_extract_tarball_from_git -T  1ay1/neowall)" || return 1
-    #exe "make -j$(nproc) -C '$dir'" || return 1
     deps=(
-        libx11-dev
-        libxrandr-dev
-        libegl1-mesa-dev
-        libgles2-mesa-dev
-        wayland-protocols
-        libwayland-dev
-        libwayland-egl-backend-dev
+        meson
+        ninja-build
+        pkgconf
+        libegl-dev
+        libgl-dev
+        libgles-dev  # x11 backend includes GLES3/gl3.h, but meson.build doesn't declare it
         libpng-dev
         libjpeg-dev
-        pkg-config
+        libx11-dev
+        libxrandr-dev
+        libxkbcommon-dev  # optional; keyboard input for the terminal wallpaper source
+        libfontconfig-dev  # optional; font lookup for the terminal wallpaper source
+        systemd-dev  # optional; resolves the user unit dir for neowall.service
     )
-    build_deb -C "$dir" neowall "${deps[@]}" || { err "build_deb() for neowall failed"; return 1; }
-    echo "dir: $dir"
-    return
-    exe 'sudo dpkg -i $dir/neowall_*.deb' || { err "installing neowall failed"; return 1; }
+    build_deb -C "$dir" -X '-Dwayland_backend=disabled -Dx11_backend=enabled' neowall "${deps[@]}" \
+        || { err "build_deb() for neowall failed"; return 1; }
+    exe "sudo dpkg -i '$dir'/neowall_*.deb" || { err "installing neowall failed"; return 1; }
     dl_log_commit "$dir"
-    exe 'sudo apt-mark hold  neowall'  # put package on hold so they don't get overridden by apt-upgrade
 
+    # put package on hold so they don't get overridden by apt-upgrade:
+    exe 'sudo apt-mark hold  neowall'
     exe "sudo rm -rf -- '$dir'"
 }
 
@@ -6467,6 +6467,7 @@ Build-Depends: ${build_deps:+$build_deps, }debhelper-compat (= 13)
 
 Package: $pkg_name
 Architecture: any
+Depends: \${shlibs:Depends}, \${misc:Depends}
 Description: custom-built $pkg_name package
 " >| "$d/debian/control" || return 1
 
