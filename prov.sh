@@ -1892,7 +1892,7 @@ setup_dirs() {
 install_chezmoi() {
     local e
 
-    apt-mark showhold | grep -qx chezmoi && exe 'sudo apt-mark unhold chezmoi'
+    unhold_pkg  chezmoi
     install_from_git twpayne/chezmoi '_linux_amd64.deb'
     (( $? == 1 )) && e=1
     # put package on hold so they don't get overridden by apt-upgrade:
@@ -2031,7 +2031,7 @@ setup_chezmoi() {
     # TODO: init takes currently ages, some 3+ minutes. find out why
     exe "chezmoi init --apply ${force:+--force }ssh://git@codeberg.org/laur/dots.git" || return 1  # pull & install dotfiles
 
-    # note modify_mngr doctor can only be ran _after_ init, as otherwise it'll complain about missing ~/.local/share/chezmoi/:
+    # note modify_mngr doctor can only be ran _after_ init, as otherwise it'll complain about missing $CZ_DOTFILES:
     exe 'chezmoi_modify_manager --doctor'  # verify all's well from manager's perspective
 }
 
@@ -9693,6 +9693,15 @@ is_pkg_installed() {
 }
 
 
+# unhold pkg if it's being held
+unhold_pkg() {
+    local pkg="$1"
+    if apt-mark showhold | grep -qx "$pkg"; then
+        exe "sudo apt-mark unhold '$pkg'"
+    fi
+}
+
+
 # Fetch last/latest tag of given git repo.
 # from https://stackoverflow.com/a/12704727/1803648
 #
@@ -9703,6 +9712,7 @@ is_pkg_installed() {
 get_git_tag() {
     local repo="$1" tag
 
+    # NOTE: it filters for semver tag format only; perhaps change to `git -c 'versionsort.suffix=-' ls-remote --exit-code --tags --sort='v:refname' "$repo"`?
     tag="$(git -c 'versionsort.suffix=-' \
         ls-remote --exit-code --refs --sort='version:refname' --tags "$repo" '*.*.*' \
         | tail --lines=1 \
@@ -10994,13 +11004,14 @@ rgxesc() {
 
 
 # Verifies given string is non-empty, non-whitespace-only and on a single line.
+# Trailing newlines are ignored, e.g. $'foo\n' passes.
 #
 # @param {string}  s  string to validate.
 #
 # @returns {bool}  true, if passed string is non-empty, and on a single line.
 is_single() {
-    local s="$(tr -d '[:blank:]' <<< "$*")"  # make sure not to strip newlines!
-    #[[ -n "$s" && "$(wc -l <<< "$s")" -eq 1 ]]
+    local s="${*//[[:blank:]]/}"  # [:blank:], not [:space:]: inner newlines must survive!
+    while [[ "$s" == *$'\n' ]]; do s="${s%$'\n'}"; done
     [[ -n "$s" && "$s" != *$'\n'* ]]
 }
 
