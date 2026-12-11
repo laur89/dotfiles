@@ -2811,7 +2811,6 @@ install_own_builds() {
     install_ripgrep
     install_rga
     install_gitlogue
-    #install_browsh
     #install_treesitter
     #install_vnote
     #install_obsidian
@@ -4026,12 +4025,6 @@ install_rustnet() {  # https://github.com/domcyrus/rustnet
 }
 
 
-# headless firefox in a terminal
-install_browsh() {  # https://github.com/browsh-org/browsh
-    install_from_git browsh-org/browsh _linux_amd64.deb
-}
-
-
 install_saml2aws() {  # https://github.com/Versent/saml2aws
     install_bin_from_git -N saml2aws Versent/saml2aws 'saml2aws_[0-9.]+_linux_amd64.tar.gz'
 }
@@ -4199,7 +4192,7 @@ install_dbeaver() {  # https://dbeaver.io/download/
     #install_from_git  dbeaver/dbeaver '_amd64.deb'
 
     # alternatively, unrar the tarball:
-    install_from_git -D -d "$BASE_PROGS_DIR" -N dbeaver  dbeaver/dbeaver 'linux.gtk.x86_64-nojdk.tar.gz' || return
+    install_from_git -D -d "$BASE_PROGS_DIR" -N dbeaver  dbeaver/dbeaver '-linux-x86_64.tar.gz' || return  # note bundles a jre; no nojdk variant anymore
     create_link "$BASE_PROGS_DIR/dbeaver/dbeaver" "$HOME/bin/dbeaver"
 }
 
@@ -4282,7 +4275,7 @@ install_redis_desktop_manager() {  # https://github.com/qishibo/AnotherRedisDesk
 #   https://github.com/lervag/wiki.vim
 #   # obsidian
 install_vnote() {  # https://github.com/vnotex/vnote/releases
-    install_bin_from_git -N vnote -n '*.AppImage' vnotex/vnote 'linux-x64.AppImage.zip'
+    install_bin_from_git -N vnote vnotex/vnote 'linux-x64.AppImage'
 }
 
 
@@ -4349,7 +4342,7 @@ install_alacritty() {
     #return
 
     # ...or follow the full build logic if you want to install extras like manpages:
-    dir="$(fetch_extract_tarball_from_git alacritty/alacritty 'v\\d+\\.\\d+.*\\.tar\\.gz')" || return 1
+    dir="$(fetch_extract_tarball_from_git -T  alacritty/alacritty)" || return 1
 
     exe "pushd '$dir'" || return 1
 
@@ -4476,11 +4469,11 @@ install_weechat_matrix_rs() {  # https://github.com/poljar/weechat-matrix-rs
 # alternatives:
 # - nheko
 # - https://github.com/ulyssa/iamb
-# TODO: as of '26 needs reviewing, as they're moving to new framework altogether,
-#       splitting backend & frontends
+# note gomuks is split into a backend & frontends; gomuks-terminal (port of legacy
+# gomuks) is still experimental & needs a separately run backend, whereas the
+# electron-based desktop app bundles it.
 install_gomuks() {  # https://github.com/gomuks/gomuks
-    #install_from_git gomuks/gomuks _amd64.deb
-    install_bin_from_git -N gomuks gomuks/gomuks  gomuks-linux-amd64
+    install_from_git gomuks/gomuks gomuks-desktop-linux-amd64.deb
 }
 
 
@@ -8232,7 +8225,6 @@ __choose_prog_to_build() {
         install_rga
         install_gitlogue
         install_rustnet
-        install_browsh
         install_rebar
         install_treesitter
         install_coursier
