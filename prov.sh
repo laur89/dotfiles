@@ -7238,8 +7238,8 @@ install_from_repo() {
         gtk2-engines-pixbuf
         gnome-themes-extra
         gnome-extra-icons
-        arc-theme
         numix-gtk-theme
+        breeze-cursor-theme  # cursor theme set in our gtk & Xresources configs
         numix-icon-theme  # possibly used by bctl config
         papirus-icon-theme  # possibly used by dunst & some of our .desktop files
         #materia-gtk-theme  # TODO: not avail for testing in aug '25
@@ -8764,10 +8764,12 @@ install_gtk_numix() {
 #
 # installation logic needs write access only to ~/.themes (and $HOME/.config/gtk-4.0/ if { -l, --libadwaita} opt provided)
 # per https://github.com/Fausto-Korpsvart/Gruvbox-GTK-Theme/blob/master/themes/install.sh
+#
+# TODO: archived in Oct '26
 install_gruvbox_gtk_theme() {
     local ver json_conf
 
-    install_block 'gtk2-engines-murrine  gnome-themes-extra  sassc'
+    install_block 'gnome-themes-extra  sassc'  # note gtk2-engines-murrine (used by its gtk2 theme) is no longer in Debian testing
     clone_or_pull_repo 'Fausto-Korpsvart/Gruvbox-GTK-Theme' "$BASE_PROGS_DIR"
 
     ver="$(get_git_sha 'https://github.com/Fausto-Korpsvart/Gruvbox-GTK-Theme')" || return 1
@@ -8790,7 +8792,7 @@ EOF
 
 
 # https://github.com/TheGreatMcPain/gruvbox-material-gtk
-# note it's not maintained in '25, consider its upstream instead: https://github.com/sainnhe/gruvbox-material
+# note it's not maintained in '25, consider its upstream instead: https://github.com/sainnhe/gruvbox-material (nope, that one doesn't support GTK)
 install_gruvbox_material_gtk_theme() {
     err 'not implemented'
 }
